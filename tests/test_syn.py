@@ -468,28 +468,34 @@ def test_syn_reference_failure_isolation_and_chunks(
     )
 
 
-def test_syn_metric_callback_ownership_and_exceptions(nonlinear_pair_factory):
+def test_syn_callback_ownership_and_exceptions(nonlinear_pair_factory):
     fixed, moving, _, _ = nonlinear_pair_factory(True)
     reports = []
 
-    def callback(i, n, o):
-        reports.append((i.copy(), n.copy(), o.copy()))
-        i[:] = -100
-        n[:] = -100
-        o[:] = np.nan
+    def callback(update):
+        reports.append(
+            (
+                update.frame_indices.copy(),
+                update.n_iterations.copy(),
+                update.objective.copy(),
+            )
+        )
+        update.frame_indices[:] = -100
+        update.n_iterations[:] = -100
+        update.objective[:] = np.nan
 
     result = register(
         moving,
         fixed,
         transform="syn",
         max_iterations=3,
-        metric_interval=2,
-        metric_callback=callback,
+        callback_interval=2,
+        callback=callback,
     )
     assert [int(n[0]) for _, n, _ in reports] == [0, 2, 3]
     assert np.isfinite(result["diagnostics"].to_dataset().objective)
 
-    def fail(*args):
+    def fail(_update):
         raise RuntimeError("caller error")
 
     with pytest.raises(RuntimeError, match="caller error"):
@@ -498,7 +504,7 @@ def test_syn_metric_callback_ownership_and_exceptions(nonlinear_pair_factory):
             fixed,
             transform="syn",
             max_iterations=1,
-            metric_callback=fail,
+            callback=fail,
         )
 
 

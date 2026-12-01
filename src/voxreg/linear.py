@@ -1,7 +1,6 @@
 """Batched translation, rigid and affine fitting on physical native grids."""
 
 import warnings
-from collections.abc import Callable
 from dataclasses import replace
 from time import perf_counter
 from typing import TypedDict
@@ -23,6 +22,8 @@ from voxreg.progress import progress_bar
 from voxreg.results import (
     STATUS_LABELS,
     LinearFit,
+    RegistrationUpdate,
+    ResidentCallback,
     build_output_template,
     build_result,
 )
@@ -45,8 +46,8 @@ from voxreg.transforms import (
 class _MetricOptions(TypedDict, total=False):
     """Type optional resident metric callback arguments."""
 
-    metric_callback: Callable[[torch.Tensor, torch.Tensor], None] | None
-    metric_interval: int
+    callback: ResidentCallback | None
+    callback_interval: int
     active_frames: torch.Tensor
     metric_masks: MetricMasks
     metric_function: Metric
@@ -73,8 +74,8 @@ def _optimize(
     convergence_minimum_value: float = 1e-6,
     *,
     initial_parameters: torch.Tensor | None = None,
-    metric_callback: Callable[[torch.Tensor, torch.Tensor], None] | None = None,
-    metric_interval: int = 10,
+    callback: ResidentCallback | None = None,
+    callback_interval: int = 10,
     active_frames: torch.Tensor | None = None,
     metric_masks: MetricMasks | None = None,
     metric_function: Metric | None = None,
@@ -101,9 +102,10 @@ def _optimize(
         Stop when the normalized improvement trend is at or below this threshold.
     initial_parameters : torch.Tensor, optional
         Starting physical parameters; Adam state starts fresh, not from a previous fit.
-    metric_callback : callable, optional
-        Resident callback receiving per-frame clocks and trial objective values.
-    metric_interval : int, default: 10
+    callback : callable, optional
+        Resident callback receiving per-frame clocks, trial objective values and a
+        loader that returns detached fixed, trial moving and valid tensors.
+    callback_interval : int, default: 10
         Number of optimizer rounds between callback reports.
     active_frames : torch.Tensor, optional
         Per-frame eligibility inherited from preceding stages.
@@ -176,11 +178,15 @@ def _optimize(
             best_loss = torch.where(improved, loss.detach(), best_loss)
         # References, failures and skipped frames can finish before a window fills.
         finished = iteration == max_iterations or all_frames_stopped(status)
-        if metric_callback is not None and (
-            finished or iteration % metric_interval == 0
-        ):
-            metric_callback(
-                steps, torch.where(meaningful & ~constant, loss.detach(), torch.nan)
+        if callback is not None and (finished or iteration % callback_interval == 0):
+            callback(
+                steps,
+                torch.where(meaningful & ~constant, loss.detach(), torch.nan),
+                lambda moved=moved, valid=valid: (
+                    fixed.detach(),
+                    moved.detach(),
+                    valid.detach(),
+                ),
             )
         if finished:
             break
@@ -230,8 +236,8 @@ def _optimize_pyramid(
     convergence_window_size: int = 50,
     convergence_minimum_value: float = 1e-6,
     initial_parameters: torch.Tensor | None = None,
-    metric_callback: Callable[[torch.Tensor, torch.Tensor], None] | None = None,
-    metric_interval: int = 10,
+    callback: ResidentCallback | None = None,
+    callback_interval: int = 10,
     active_frames: torch.Tensor | None = None,
     metric_masks: MetricMasks | None = None,
     metric_function: Metric | None = None,
@@ -262,9 +268,9 @@ def _optimize_pyramid(
         Threshold for the normalized objective trend.
     initial_parameters : torch.Tensor, optional
         Complete centered physical seed on the native grid.
-    metric_callback : callable, optional
-        Resident per-frame clock and trial-objective reporter.
-    metric_interval : int, default: 10
+    callback : callable, optional
+        Resident reporter of per-frame clocks, trial objectives and image loader.
+    callback_interval : int, default: 10
         Number of rounds between reports.
     active_frames : torch.Tensor, optional
         Frames eligible to continue after preceding stages.
@@ -317,7 +323,8 @@ def _optimize_pyramid(
             else MetricMasks(*metric_masks.sources, level_data, geometry)
         )
         level_options = _MetricOptions(
-            metric_callback=metric_callback, metric_interval=metric_interval
+            callback=callback,
+            callback_interval=callback_interval,
         )
         if metric_function is not None:
             level_options["metric_function"] = metric_function
@@ -397,8 +404,8 @@ def run_linear(
     interpolation = settings.resample_interpolation
     learning_rate = settings.learning_rate
     metric = settings.metric
-    metric_callback = settings.metric_callback
-    metric_interval = settings.metric_interval
+    callback = settings.callback
+    callback_interval = settings.callback_interval
     mi_bins = settings.mi_bins
     mi_sigma = settings.mi_sigma
     moving_mask = settings.moving_mask
@@ -471,21 +478,31 @@ def run_linear(
                 metric_options["active_frames"] = torch.tensor(
                     active_frames[first:last], device=device
                 )
-            if metric_callback is not None:
+            if callback is not None:
 
-                def report_metrics(clocks, objective, first=first, last=last):
+                def report(clocks, objective, load_images, first=first, last=last):
                     """Report owned CPU arrays with recording-wide frame indices."""
-                    metric_callback(
-                        np.arange(first, last, dtype=np.int64),
-                        clocks.detach().cpu().numpy().copy(),
-                        objective.detach().double().cpu().numpy().copy(),
+
+                    def get_images():
+                        """Copy current-grid snapshots to the CPU on request."""
+                        stationary, moved, valid = load_images()
+                        return (
+                            stationary.expand_as(moved).cpu().numpy().copy(),
+                            moved.cpu().numpy().copy(),
+                            valid.cpu().numpy().copy(),
+                        )
+
+                    callback(
+                        RegistrationUpdate(
+                            np.arange(first, last, dtype=np.int64),
+                            clocks.detach().cpu().numpy().copy(),
+                            objective.detach().double().cpu().numpy().copy(),
+                            get_images,
+                        )
                     )
 
                 metric_options.update(
-                    {
-                        "metric_callback": report_metrics,
-                        "metric_interval": metric_interval,
-                    }
+                    {"callback": report, "callback_interval": callback_interval}
                 )
             optimizer_options = _OptimizerOptions(
                 convergence_window_size=convergence_window_size,

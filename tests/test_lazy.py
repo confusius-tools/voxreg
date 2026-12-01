@@ -428,14 +428,14 @@ def test_callbacks_execute_in_tasks_with_global_indices(recording_factory):
     data, _, _ = recording_factory()
     metrics, progress = [], []
 
-    def report(indices, steps, objective):
-        metrics.extend(indices.tolist())
+    def report(update):
+        metrics.extend(update.frame_indices.tolist())
 
     result = register(
         data.chunk(time=1),
         max_iterations=2,
-        metric_interval=1,
-        metric_callback=report,
+        callback_interval=1,
+        callback=report,
         progress=lambda done, total: progress.append((done, total)),
         device="cpu",
     )
@@ -484,16 +484,18 @@ def test_distributed_worker_execution_and_joint_zarr_storage(
         data, max_iterations=1, progress=False, device="cpu", return_transforms=True
     )
 
-    def callback(indices, steps, objectives):
+    def callback(update):
         from distributed import get_worker
 
-        get_worker().log_event("voxreg-test-callback", {"indices": indices.tolist()})
+        get_worker().log_event(
+            "voxreg-test-callback", {"indices": update.frame_indices.tolist()}
+        )
 
     lazy = register(
         data.chunk(time=1),
         max_iterations=1,
         progress=False,
-        metric_callback=callback,
+        callback=callback,
         device="cpu",
         return_transforms=True,
     )

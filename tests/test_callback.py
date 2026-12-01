@@ -22,8 +22,10 @@ def test_reports_stop_with_last_active_frame(
         batch_size=batch_size,
         max_iterations=4,
         fixed_mask=data.isel(time=0, drop=True) > 0,
-        metric_interval=1,
-        metric_callback=lambda frames, steps, loss: events.append((frames, steps)),
+        callback_interval=1,
+        callback=lambda update: events.append(
+            (update.frame_indices, update.n_iterations)
+        ),
         device=device,
         progress=False,
     )
@@ -41,7 +43,7 @@ def test_reports_stop_with_last_active_frame(
 
 
 @pytest.mark.parametrize("transform", ["rigid", "affine"])
-def test_metric_callback_preserves_results_and_reports_frame_clocks(
+def test_callback_preserves_results_and_reports_frame_clocks(
     recording_factory, device, transform
 ):
     data, _, _ = recording_factory()
@@ -59,10 +61,10 @@ def test_metric_callback_preserves_results_and_reports_frame_clocks(
         data,
         return_transforms=True,
         **options,
-        metric_callback=lambda frames, steps, metric: events.append(
-            (frames, steps, metric)
+        callback=lambda update: events.append(
+            (update.frame_indices, update.n_iterations, update.objective)
         ),
-        metric_interval=2,
+        callback_interval=2,
     )
     for name in ["images/registered", "images/valid", "forward/transform"]:
         assert_array_equal(reported[name].values, baseline[name].values)
@@ -94,7 +96,7 @@ def test_metric_callback_preserves_results_and_reports_frame_clocks(
             assert_array_equal(steps[frames == 0], 0)
 
 
-def test_metric_callback_arrays_are_owned_and_invalid_metrics_are_nan(
+def test_callback_arrays_are_owned_and_invalid_metrics_are_nan(
     recording_factory, device
 ):
     data, _, _ = recording_factory()
@@ -109,18 +111,24 @@ def test_metric_callback_arrays_are_owned_and_invalid_metrics_are_nan(
     baseline = register(data, return_transforms=True, **options)
     seen = []
 
-    def mutate(frames, steps, metric):
-        seen.append((frames.copy(), steps.copy(), metric.copy()))
-        frames[:] = 999
-        steps[:] = 999
-        metric[:] = np.nan
+    def mutate(update):
+        seen.append(
+            (
+                update.frame_indices.copy(),
+                update.n_iterations.copy(),
+                update.objective.copy(),
+            )
+        )
+        update.frame_indices[:] = 999
+        update.n_iterations[:] = 999
+        update.objective[:] = np.nan
 
     reported = register(
         data,
         return_transforms=True,
         **options,
-        metric_callback=mutate,
-        metric_interval=1,
+        callback=mutate,
+        callback_interval=1,
     )
     for name in ["images/registered", "images/valid", "forward/transform"]:
         assert_array_equal(reported[name].values, baseline[name].values)
@@ -132,21 +140,62 @@ def test_metric_callback_arrays_are_owned_and_invalid_metrics_are_nan(
 
 
 @pytest.mark.parametrize("interval", [0, -1, True, 1.5])
-def test_metric_interval_validation(recording_factory, interval):
+def test_callback_interval_validation(recording_factory, interval):
     data, _, _ = recording_factory()
-    with pytest.raises(ValueError, match="metric_interval"):
-        register(data, metric_interval=interval)
+    with pytest.raises(ValueError, match="callback_interval"):
+        register(data, callback_interval=interval)
 
 
-def test_metric_callback_validation_and_errors_propagate(recording_factory):
+def test_callback_validation_and_errors_propagate(recording_factory):
     data, _, _ = recording_factory()
     before = data.values.copy()
-    with pytest.raises(TypeError, match="metric_callback"):
-        register(data, metric_callback=False)  # ty: ignore[invalid-argument-type] -- deliberate invalid-input coverage.
+    with pytest.raises(TypeError, match="callback"):
+        register(data, callback=False)  # ty: ignore[invalid-argument-type] -- deliberate invalid-input coverage.
 
-    def fail(*_args):
+    def fail(_update):
         raise RuntimeError("metric display failed")
 
     with pytest.raises(RuntimeError, match="metric display failed"):
-        register(data, metric_callback=fail)
+        register(data, callback=fail)
     assert_array_equal(data.values, before)
+
+
+@pytest.mark.parametrize("transform", ["rigid", "syn"])
+def test_get_images_returns_owned_initial_trial_pairs(
+    recording_factory, device, transform
+):
+    data, _, _ = recording_factory()
+    snapshots = []
+
+    def collect(update):
+        if (update.n_iterations == 0).all():
+            snapshots.append((update.frame_indices.copy(), update.get_images()))
+
+    register(
+        data,
+        transform=transform,
+        batch_size=2,
+        max_iterations=2,
+        callback=collect,
+        callback_interval=1,
+        device=device,
+        progress=False,
+    )
+    assert [frames.tolist() for frames, _ in snapshots] == [[0, 1], [2]]
+    for frames, (fixed, moving, valid) in snapshots:
+        assert valid.dtype == bool
+        # Fitting conditions intensities per image, so step-zero images match the
+        # unmoved frames up to a positive affine rescaling.
+        for index, frame in enumerate(frames):
+            assert (
+                np.corrcoef(fixed[index].ravel(), data.values[0].ravel())[0, 1] > 0.9999
+            )
+            assert (
+                np.corrcoef(moving[index].ravel(), data.values[frame].ravel())[0, 1]
+                > 0.9999
+            )
+        # Planar fitting grids drop the singleton acquisition axis.
+        assert valid.shape == moving.shape == fixed.shape
+        assert moving.shape[0] == len(frames)
+        fixed[:] = 0
+        moving[:] = 0

@@ -35,6 +35,7 @@ from voxreg.preparation import PreparedRegistration
 from voxreg.progress import progress_bar
 from voxreg.results import (
     STATUS_LABELS,
+    RegistrationUpdate,
     build_output_template,
     build_result,
 )
@@ -185,8 +186,8 @@ def _fit(
     update_sigma,
     total_sigma,
     radius,
-    metric_callback,
-    metric_interval,
+    callback,
+    callback_interval,
     initial_fields=None,
     finalize=True,
     active_frames=None,
@@ -280,10 +281,18 @@ def _fit(
             best_loss = torch.where(improved, loss.detach(), best_loss)
         # An unusable trial can finish the batch before any field update.
         finished = iteration == max_iterations or all_frames_stopped(status)
-        if metric_callback is not None and (
-            finished or iteration % metric_interval == 0
-        ):
-            metric_callback(steps, torch.where(good, loss.detach(), torch.nan))
+        if callback is not None and (finished or iteration % callback_interval == 0):
+
+            def load_images(uf=uf, um=um, valid=valid):
+                """Sample both trial halfway-space images on request."""
+                with torch.no_grad():
+                    moved, _ = sample_prepared(images, um, moving_sampler, fitting=True)
+                    stationary, _ = sample_prepared(
+                        fixed_images, uf, fixed_sampler, fitting=True
+                    )
+                return stationary, moved, valid.detach()
+
+            callback(steps, torch.where(good, loss.detach(), torch.nan), load_images)
         if finished:
             break
         gf, gm = torch.autograd.grad(torch.where(status == 0, loss, 0).sum(), (uf, um))
@@ -460,7 +469,11 @@ def _fit_pyramid(
     assert fields is not None and previous_grid is not None
     fields = tuple(resize_halfway(field, previous_grid, grid) for field in fields)
     # Only finalization uses the native lattice; no additional optimizer update.
-    final_options = {**options, "max_iterations": 0, "metric_callback": None}
+    final_options = {
+        **options,
+        "max_iterations": 0,
+        "callback": None,
+    }
     forward, inverse, _, native_status, _, error = _fit(
         images,
         target,
@@ -588,8 +601,8 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
     fixed_mask = settings.fixed_mask
     interpolation = settings.resample_interpolation
     learning_rate = settings.learning_rate
-    metric_callback = settings.metric_callback
-    metric_interval = settings.metric_interval
+    callback = settings.callback
+    callback_interval = settings.callback_interval
     moving_mask = settings.moving_mask
     progress = settings.progress
     return_transforms = settings.return_transforms
@@ -650,13 +663,26 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
                 torch.cuda.synchronize()
             timings["upload"] += perf_counter() - start
 
-            def report(steps, loss, first=first, last=last):
+            def report(steps, loss, load_images, first=first, last=last):
                 """Report owned CPU arrays with recording-wide frame indices."""
-                assert metric_callback is not None
-                metric_callback(
-                    np.arange(first, last, dtype=np.int64),
-                    steps.cpu().numpy().copy(),
-                    loss.double().cpu().numpy().copy(),
+                assert callback is not None
+
+                def get_images():
+                    """Copy trial halfway-space snapshots to the CPU on request."""
+                    stationary, moved, valid = load_images()
+                    return (
+                        stationary.cpu().numpy().copy(),
+                        moved.cpu().numpy().copy(),
+                        valid.cpu().numpy().copy(),
+                    )
+
+                callback(
+                    RegistrationUpdate(
+                        np.arange(first, last, dtype=np.int64),
+                        steps.cpu().numpy().copy(),
+                        loss.double().cpu().numpy().copy(),
+                        get_images,
+                    )
                 )
 
             start = perf_counter()
@@ -695,8 +721,8 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
                 total_sigma=total_sigma,
                 radius=radius,
                 metric_function=metric_function,
-                metric_callback=report if metric_callback is not None else None,
-                metric_interval=metric_interval,
+                callback=report if callback is not None else None,
+                callback_interval=callback_interval,
                 **(
                     {
                         "active_frames": torch.tensor(

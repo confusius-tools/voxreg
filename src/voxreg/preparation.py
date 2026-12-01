@@ -15,6 +15,7 @@ from voxreg.interpolation import Interpolation
 
 if TYPE_CHECKING:
     from voxreg.metrics import Metric
+    from voxreg.results import RegistrationUpdate
     from voxreg.sampling import Plane, SpatialGrid
 
 
@@ -63,14 +64,8 @@ class RegistrationSettings:
     convergence_minimum_value: float = 1e-06
     device: Literal["auto", "cpu", "cuda"] = "cpu"
     progress: Literal["auto"] | bool | Callable[[int, int], None] | None = "auto"
-    metric_callback: (
-        Callable[
-            [npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.float64]],
-            None,
-        ]
-        | None
-    ) = None
-    metric_interval: int = 10
+    callback: Callable[[RegistrationUpdate], None] | None = None
+    callback_interval: int = 10
     allow_zero_moving: bool = False
 
 

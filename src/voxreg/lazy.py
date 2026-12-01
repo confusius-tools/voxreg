@@ -289,15 +289,15 @@ def _run_registration_batch(
 
     device = resolve_device(options["device"])
     settings = RegistrationSettings(**options)
-    callback = settings.metric_callback
+    callback = settings.callback
     progress = settings.progress
     if callback is not None:
 
-        def report(indices, steps, objectives):
-            """Report task-time metrics with global frame indices."""
-            callback(indices + first, steps, objectives)
+        def report(update):
+            """Report task-time updates with global frame indices."""
+            callback(replace(update, frame_indices=update.frame_indices + first))
 
-        settings = replace(settings, metric_callback=report)
+        settings = replace(settings, callback=report)
     if callable(progress):
 
         def report_progress(completed, count):

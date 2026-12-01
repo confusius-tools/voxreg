@@ -236,8 +236,8 @@ def test_pyramid_reference_failure_isolation_and_batching(linear_pair_factory, m
             batch_size=batch_size,
             return_transforms=True,
             progress=lambda n, total, progress=progress: progress.append((n, total)),
-            metric_callback=lambda frames, steps, loss, metrics=metrics: metrics.append(
-                (frames, steps, loss)
+            callback=lambda update, metrics=metrics: metrics.append(
+                (update.frame_indices, update.n_iterations, update.objective)
             ),
         )
         assert progress[-1] == (3, 3)

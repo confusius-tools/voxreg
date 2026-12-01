@@ -185,7 +185,7 @@ def test_mi_masks_pyramids_and_original_intensity_output(
         smoothing_sigmas=(0.18, 0),
         return_transforms=True,
         progress=False,
-        metric_callback=lambda frames, clocks, loss: reports.append(loss),
+        callback=lambda update: reports.append(update.objective),
     )
     assert (
         result["diagnostics"].to_dataset().attrs["metric"]

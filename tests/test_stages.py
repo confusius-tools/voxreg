@@ -246,9 +246,9 @@ def test_motion_stages_isolate_failures_and_preserve_reference(
             return_transforms=True,
             batch_size=batch_size,
             progress=lambda done, total, events=events: events.append((done, total)),
-            metric_interval=1,
-            metric_callback=lambda frames, steps, loss, reports=reports: reports.append(
-                (frames, steps)
+            callback_interval=1,
+            callback=lambda update, reports=reports: reports.append(
+                (update.frame_indices, update.n_iterations)
             ),
         )
         if batch_size == 1:

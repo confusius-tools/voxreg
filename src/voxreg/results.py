@@ -1,9 +1,13 @@
 """Registration trees, shared status codes and native-grid result assembly."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from typing import TypeAlias
 
 import numpy as np
 import numpy.typing as npt
+import torch
 import xarray as xr
 from voxeldata import canonicalize_voxeldata
 
@@ -68,6 +72,62 @@ def assemble_result_tree(
     if stages is not None:
         nodes.update({f"/stages/{index}": data for index, data in enumerate(stages)})
     return xr.DataTree.from_dict(nodes)
+
+
+@dataclass(frozen=True)
+class RegistrationUpdate:
+    """Live optimizer state passed to the `register` callback.
+
+    The update is only valid during the callback call. Arrays in the scalar fields
+    are owned copies; images are copied from the fitting device only when
+    `get_images` is called.
+
+    Parameters
+    ----------
+    frame_indices : (batch,) numpy.ndarray
+        Recording-wide moving frame indices of the current batch.
+    n_iterations : (batch,) numpy.ndarray
+        Optimizer updates taken by each frame at the current pyramid level.
+    objective : (batch,) numpy.ndarray
+        Trial objective of each frame; lower is better, NaN where unusable.
+    """
+
+    frame_indices: npt.NDArray[np.int64]
+    n_iterations: npt.NDArray[np.int64]
+    objective: npt.NDArray[np.float64]
+    _load_images: Callable[[], tuple[npt.NDArray, npt.NDArray, npt.NDArray]] = (
+        dataclass_field(repr=False)
+    )
+
+    def get_images(self) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray]:
+        """Copy the current trial images to the CPU.
+
+        Images are shaped `(batch, *spatial)` on the current fitting pyramid grid,
+        with fitting intensity conditioning. Linear stages show the trial
+        endpoint; SyN shows both trial halfway-space images. Computed only when
+        called, so callbacks that ignore images add no transfers.
+
+        Returns
+        -------
+        fixed : numpy.ndarray
+            Fixed image for each frame.
+        moving : numpy.ndarray
+            Trial moving image for each frame.
+        valid : numpy.ndarray
+            Boolean support mask shared by the two images.
+        """
+        return self._load_images()
+
+
+ResidentCallback: TypeAlias = Callable[
+    [
+        torch.Tensor,
+        torch.Tensor,
+        Callable[[], tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+    ],
+    None,
+]
+"""Fitting-device callback receiving clocks, objectives and a resident image loader."""
 
 
 @dataclass(frozen=True)

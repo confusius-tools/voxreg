@@ -32,7 +32,7 @@ from voxreg.preparation import (
     validate_intensity_scaling,
     validate_winsorize_percentiles,
 )
-from voxreg.results import LinearFit
+from voxreg.results import LinearFit, RegistrationUpdate
 from voxreg.sampling import (
     Plane,
     SpatialGrid,
@@ -81,11 +81,8 @@ def register(
     convergence_minimum_value: float = 1e-6,
     device: Literal["auto", "cpu", "cuda"] = "auto",
     progress: Literal["auto"] | bool | Callable[[int, int], None] | None = "auto",
-    metric_callback: Callable[
-        [npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.float64]], None
-    ]
-    | None = None,
-    metric_interval: int = 10,
+    callback: Callable[[RegistrationUpdate], None] | None = None,
+    callback_interval: int = 10,
 ) -> xr.DataTree:
     """Register a volume or independent frames onto a fixed physical VoxelData grid.
 
@@ -313,24 +310,32 @@ def register(
         each fitted frame once across the full pipeline. The display starts at
         scheduling, after graph preparation. Distributed clients use Dask's own
         progress tools; callable reports continue to execute on workers.
-    metric_callback : callable, optional
-        Live optimizer reporting, independent of frame progress. Receives owned
-        NumPy arrays ``(frame_indices, n_iterations, objective)`` for each chunk;
-        indices follow moving frame order, clocks count each frame's updates.
+    callback : callable, optional
+        Live optimizer reporting, independent of frame progress. Receives a
+        `RegistrationUpdate` for each chunk with owned NumPy arrays
+        `frame_indices`, `n_iterations` and `objective`; indices follow moving
+        frame order, and clocks count each frame's updates. Call
+        `update.get_images()` for owned CPU `(fixed, moving, valid)` snapshots,
+        shaped `(batch, *spatial)` on the current fitting pyramid grid with
+        fitting intensity conditioning. Linear stages show the trial endpoint;
+        SyN shows both trial halfway-space images. Images are copied only when
+        requested, and the update is only valid during the call.
         For pyramid fitting, reports arrive coarse to fine within each batch;
-        clocks reset at each level. Losses from different levels are not comparable.
-        Pipeline reports run stage by stage; clocks also reset at stage boundaries.
-        Reports the initial trial, every metric_interval optimizer rounds, and
-        the final trial. Stopped rows may repeat. Objective is the selected loss:
-        negative NCC² (mean local NCC² for default SyN) or negative MI in nats,
-        NaN for unusable variance/support; lower is better. The returned best
-        valid pose can differ from the final trial. No history is retained unless
-        the callback stores it. Exceptions propagate. CPU copies and CUDA
+        clocks reset at each level. Objectives from different levels are not
+        comparable. Pipeline reports run stage by stage; clocks also reset at
+        stage boundaries. Reports the initial trial, every callback_interval
+        optimizer rounds, and the final trial. Stopped rows may repeat. Objective
+        is the selected loss: negative NCC² (mean local NCC² for default SyN) or
+        negative MI in nats, NaN for unusable variance/support; lower is better.
+        Snapshots show trials; the returned best valid pose can differ. No history
+        is retained unless the callback stores it. The callback runs synchronously
+        on the fitting thread (inside workers for lazy recordings), so GUI updates
+        must respect that thread. Exceptions propagate. CPU copies and CUDA
         synchronization are opt-in and included in optimization timing.
-    metric_interval : int, default: 10
-        Positive optimizer-round reporting cadence when metric_callback is set.
-        Set to 1 for a diagnostic trace; throttle plot redraws separately.
-        With no metric callback, no per-round host transfers are added.
+    callback_interval : int, default: 10
+        Positive optimizer-round reporting cadence when callback is set. Set to 1
+        for a diagnostic trace; throttle plot redraws separately. With no callback,
+        no per-round host transfers are added.
 
     Returns
     -------
@@ -460,8 +465,8 @@ def register(
         convergence_minimum_value=convergence_minimum_value,
         device=device,
         progress=progress,
-        metric_callback=metric_callback,
-        metric_interval=metric_interval,
+        callback=callback,
+        callback_interval=callback_interval,
     )
     from voxreg.lazy import has_lazy_data, register_lazy
 
@@ -591,8 +596,8 @@ def run_stage(
     convergence_minimum_value = settings.convergence_minimum_value
     device = settings.device
     progress = settings.progress
-    metric_callback = settings.metric_callback
-    metric_interval = settings.metric_interval
+    callback = settings.callback
+    callback_interval = settings.callback_interval
     start = perf_counter()
     validate_metric(metric, mi_bins, mi_sigma)
     if metric is None and transform == "syn":
@@ -734,10 +739,10 @@ def run_stage(
         )
     if type(return_transforms) is not bool:
         raise TypeError("return_transforms must be a bool.")
-    if metric_callback is not None and not callable(metric_callback):
-        raise TypeError("metric_callback must be callable or None.")
-    if type(metric_interval) is not int or metric_interval < 1:
-        raise ValueError("metric_interval must be a positive integer.")
+    if callback is not None and not callable(callback):
+        raise TypeError("callback must be callable or None.")
+    if type(callback_interval) is not int or callback_interval < 1:
+        raise ValueError("callback_interval must be a positive integer.")
     if device not in ("auto", "cpu", "cuda"):
         raise ValueError("device must be auto, cpu or cuda.")
     if initialization is not None and initial_transform is not None:
