@@ -179,8 +179,12 @@ def compose_fields(
 def smooth_field(field: torch.Tensor, grid: FieldGrid, *, sigma: float) -> torch.Tensor:
     """Smooth fields with a Gaussian in voxel units and fixed active boundaries.
 
-    As in ITK SyN, sigma=0 bypasses smoothing/boundary enforcement. A plane has
-    only two active boundaries; its singleton acquisition axis is never expanded.
+    The boundary is fixed to zero for every sigma, including zero. ITK's SyN
+    returns the field untouched for a nonpositive variance and so skips its
+    "make sure boundary does not move" step there; voxreg keeps the invariant
+    that field boundaries never move, which the inverse solver relies on. A plane
+    has only two active boundaries; its singleton acquisition axis is never
+    expanded.
 
     Parameters
     ----------
@@ -194,13 +198,14 @@ def smooth_field(field: torch.Tensor, grid: FieldGrid, *, sigma: float) -> torch
     Returns
     -------
     torch.Tensor
-        Smoothed field with fixed boundaries, or the original field for sigma zero.
+        Smoothed field with fixed boundaries; for sigma zero, a copy of the field
+        with only its boundary zeroed.
     """
     check_field(field, grid)
     if not isfinite(sigma) or sigma < 0:
         raise ValueError("sigma must be finite and nonnegative (voxel units).")
     if sigma == 0:
-        return field
+        return field.masked_fill(grid.boundary, 0)
     radius = int(3 * sigma + 0.5)
     positions = torch.arange(
         -radius, radius + 1, dtype=field.dtype, device=field.device

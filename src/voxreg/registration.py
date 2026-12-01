@@ -272,13 +272,15 @@ def register(
     syn_update_sigma : float, default: 1.5
         Finite, nonnegative Gaussian standard deviation in voxel units for
         smoothing each SyN gradient before update normalization and composition.
-        Zero disables this smoothing. Applies only to SyN; other models require
+        Zero disables the smoothing but still fixes the field boundary, unlike
+        ITK, which skips both. Applies only to SyN; other models require
         the default value. Units are current-level voxels, not mm. This is a
         standard deviation, not an ANTs variance.
     syn_total_sigma : float, default: 0.5
         Finite, nonnegative Gaussian standard deviation in voxel units for
         smoothing each accumulated SyN halfway field after composition.
-        Zero disables this smoothing. Applies only to SyN; other models require
+        Zero disables the smoothing but still fixes the field boundary, unlike
+        ITK, which skips both. Applies only to SyN; other models require
         the default value. Units are current-level voxels, not mm.
     convergence_window_size : int, default: 50
         ITK-style metric-history window, at least two values. A window larger

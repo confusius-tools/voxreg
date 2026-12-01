@@ -152,8 +152,6 @@ def _build_candidate_fields(
             0,
         )
         delta = -gradient * scale[broadcast]
-        # The acquisition/field boundary remains fixed even when sigma=0.
-        delta = delta.masked_fill(grid.boundary, 0)
         candidate = compose_fields(old, delta, grid)
         candidate = smooth_field(candidate, grid, sigma=total_sigma)
         candidates.append(candidate)

@@ -40,7 +40,8 @@ def test_cpu_filter_preserves_bypass_and_autograd(displacement_factory):
     grid = make_field_grid(data)
     field = torch.tensor(values, requires_grad=True)
     function = syn.smooth_field
-    assert function(field, grid, sigma=0) is field
+    bypass = function(field, grid, sigma=0)
+    torch.testing.assert_close(bypass, field.detach().masked_fill(grid.boundary, 0))
     actual = function(field, grid, sigma=0.5)
     expected = smooth_field(field, grid, sigma=0.5)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)

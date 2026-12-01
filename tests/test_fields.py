@@ -168,8 +168,7 @@ def test_smoothing_matches_scipy_and_fixes_active_boundaries(
             for b in values
         ]
     )
-    if sigma:
-        expected = np.where(grid.boundary.cpu().numpy(), 0, expected)
+    expected = np.where(grid.boundary.cpu().numpy(), 0, expected)
     assert_allclose(actual.cpu(), expected, rtol=0, atol=1e-14)
     assert_array_equal(field.cpu(), original.cpu())
     if planar:
