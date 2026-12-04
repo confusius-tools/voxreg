@@ -71,7 +71,12 @@ def assemble_result_tree(
             nodes[f"/{name}"] = transform.to_dataset(name="transform")
     if stages is not None:
         nodes.update({f"/stages/{index}": data for index, data in enumerate(stages)})
-    return xr.DataTree.from_dict(nodes)
+    # Input storage encodings (dtype, scale, chunks) describe the source files, not
+    # these derived outputs; keeping them makes `voxeldata.save` silently cast, e.g.,
+    # float displacement fields to an input's int16 dtype.
+    return xr.DataTree.from_dict(
+        {path: node.drop_encoding() for path, node in nodes.items()}
+    )
 
 
 @dataclass(frozen=True)
@@ -159,7 +164,7 @@ def build_output_template(
         Output template with moving intensity metadata and fixed spatial geometry.
     """
     if same_grid:
-        return moving
+        return moving.drop_encoding()
     template = fixed.drop_vars("time", errors="ignore").expand_dims(time=moving.time)
     template = template.assign_coords(
         {
@@ -170,7 +175,8 @@ def build_output_template(
     )
     template.attrs = moving.attrs.copy()
     template.name = moving.name
-    return template
+    # Outputs must not inherit storage encodings of the inputs they derive from.
+    return template.drop_encoding()
 
 
 def build_result(

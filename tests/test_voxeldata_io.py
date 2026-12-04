@@ -136,3 +136,56 @@ def test_tree_compute_and_optional_groups(recording_factory):
         computed["images"].to_dataset()["registered"].isel(time=0), data.isel(time=0)
     )
     assert computed["diagnostics/status"].isel(time=0) == "reference"
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_outputs_do_not_inherit_input_storage_encoding(
+    recording_factory, tmp_path, lazy
+):
+    """Saved outputs keep their own dtypes when inputs were stored as int16."""
+    data, _, _ = recording_factory()
+    data = data.isel(j=slice(0, 16), i=slice(0, 18))
+    fixed = data.isel(time=0, drop=True).isel(j=slice(1, 15), i=slice(1, 17)) * 100
+    vd.save(data.chunk(time=1), tmp_path / "moving.zarr")
+    vd.save(fixed.astype(np.int16), tmp_path / "fixed.zarr")
+    with (
+        vd.load_array(tmp_path / "moving.zarr", chunks={}) as moving,
+        vd.load_array(tmp_path / "fixed.zarr") as stored_fixed,
+    ):
+        assert stored_fixed.encoding["dtype"] == np.int16
+        result = register(
+            moving if lazy else moving.compute(),
+            stored_fixed.compute(),
+            transform="syn",
+            device="cpu",
+            max_iterations=2,
+            return_transforms=True,
+            progress=False,
+        )
+        sampled, sampled_valid = resample(
+            moving.compute(), stored_fixed.compute(), np.eye(4), device="cpu"
+        )
+        with dask.config.set(scheduler="synchronous"):
+            expected = result.compute()
+            vd.save(result, tmp_path / "result.zarr")
+            vd.save(sampled.rename("sampled"), tmp_path / "sampled.zarr")
+            vd.save(sampled_valid.rename("valid"), tmp_path / "valid.zarr")
+    with vd.load_tree(tmp_path / "result.zarr", chunks=None) as stored:
+        for key in (
+            "images/registered",
+            "images/valid",
+            "forward/transform",
+            "inverse/transform",
+        ):
+            group, variable = key.split("/")
+            reference = expected[group].to_dataset()[variable]
+            restored = stored[group].to_dataset()[variable]
+            assert restored.dtype == reference.dtype, key
+            assert_array_equal(restored, reference)
+        assert np.abs(stored["forward"].to_dataset()["transform"]).max() > 0
+    with vd.load_array(tmp_path / "sampled.zarr", chunks=None) as restored:
+        assert restored.dtype == np.float32
+        assert_array_equal(restored, sampled)
+    with vd.load_array(tmp_path / "valid.zarr", chunks=None) as restored:
+        assert restored.dtype == np.bool_
+        assert_array_equal(restored, sampled_valid)
