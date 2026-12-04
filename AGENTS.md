@@ -55,34 +55,19 @@ Run a single test: `uv run pytest path/to/test_file.py::TestClass::test_method`.
 Benchmark recipes are `just benchmark-register OUTPUT ...` and
 `just benchmark-resample OUTPUT ...`; add `--lazy` for streaming measurements.
 Eager comparisons install/reuse an isolated Python 3.13 ANTsPy environment.
-`just benchmark-report OUTPUT RESULT...` renders eager results; lazy runs include
-reports. Lazy measurements require verified cold input file pages on Linux disk;
-`--size-gib 1 4` runs a fixed-policy memory-scaling sweep. GiB-scale files remain
-explicitly opt-in. Live benchmark code belongs
-in `benchmarks/`; research scripts and notebooks remain in `research/` and `examples/`.
+`just benchmark-report OUTPUT RESULT...` renders any mix of eager and lazy
+`results.json` files. Lazy measurements require verified cold input file pages on
+Linux disk; `--size-gib 1 4` runs a fixed-policy memory-scaling sweep. GiB-scale
+files remain explicitly opt-in. Live benchmark code belongs in `benchmarks/` and
+examples in `examples/`. Record conclusions of one-off investigations in the root
+guides (DESIGN, PERFORMANCE, VALIDATION, BENCHMARK) rather than committing
+standalone reports or scripts.
 
 ## Code Architecture
 
-```
-src/voxreg/
-├── convergence.py  # per-frame optimizer convergence tracking
-├── fields.py       # displacement-field sampling, composition, smoothing, inversion
-├── geometry.py     # physical geometry validation and position conversion
-├── masks.py        # physical ROI validation and sampling
-├── metrics.py      # global/local NCC and mutual information
-├── pyramid.py      # physical multi-resolution image and field levels
-├── resampling.py   # public physical-space resampling
-├── registration.py # public registration API, validation, preparation and dispatch
-├── lazy.py         # shared bounded Dask tasks, projections and concurrency limits
-├── preparation.py  # shared settings, prepared inputs, conditioning and batch policy
-├── results.py      # result containers, shared statuses and native output assembly
-├── linear.py       # translation/rigid/affine fitting and pyramid refinement
-├── interpolation.py # final-image cubic coefficients, evaluation, dtype restoration
-├── sampling.py     # physical grids, interpolation, model sampling
-├── stages.py       # staged registration specifications and orchestration
-├── syn.py          # symmetric nonlinear registration
-└── transforms.py   # linear transform parameterization and diagnostics
-```
+The module table with each module's responsibility is in
+[DESIGN.md](DESIGN.md#code-ownership); keep it current when adding or splitting
+modules.
 
 ### Module organization
 
@@ -95,8 +80,8 @@ src/voxreg/
   clearly named shared module.
 - Keep public API exports in `voxreg/__init__.py` intentional and minimal. Internal
   optimizer, tensor, and geometry details should not become public API accidentally.
-- Keep live benchmark code in `benchmarks/`, examples in `examples/`, and research
-  snapshots in `research/`; production registration code belongs in `src/voxreg/`.
+- Keep live benchmark code in `benchmarks/` and examples in `examples/`;
+  production registration code belongs in `src/voxreg/`.
 
 ## Coding Conventions
 
@@ -174,5 +159,5 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`.
 
 Use a concise scope when it clarifies the affected area, such as `syn`, `metrics`,
 `rigid`, `stages`, `masks`, `pyramid`, `fields`, `sampling`, `geometry`,
-`resampling`, `tests`, `examples`, or `research`. Omit the scope when the change spans
+`resampling`, `lazy`, `tests`, or `examples`. Omit the scope when the change spans
 the package broadly.

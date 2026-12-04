@@ -11,11 +11,13 @@ with identical staged inputs. Pin voxreg/FireANTs batching across phases;
 ANTsPy processes one frame at a time. Keep hosts, revisions and operations
 separate. Failed accuracy gates cannot qualify as speed improvements.
 
-Registration benchmarks now use **200 fixed outer updates** on all backends
-(eager registration v4; lazy v3). ANTs accuracy logs verify actual counts with a
+Registration benchmarks use **200 fixed outer updates** on all backends (eager
+registration v4; lazy v3). ANTs accuracy logs verify actual counts with a
 convergence window larger than the budget; timing/memory omit verbose logging.
-The coruscant baseline below used the earlier 100-update policy and is not a
-measurement of this new configuration. Production registration defaults are unchanged.
+Production registration defaults are unchanged (100 updates).
+
+Raw results cited below live in the benchmark host's local, unversioned
+`artifacts/` directory; this file records their summaries.
 
 ## Current implementation
 
@@ -25,6 +27,9 @@ measurement of this new configuration. Production registration defaults are unch
 - Direct Jacobians for exact axis permutations/reversals; general oblique/sheared
   fallback and candidate rejection checks.
 - Final sampling of original intensities with dtype preservation.
+- Linear fitting batches drop stopped frames once at most half remain active;
+  untransformed ROI samples are computed once per level.
+- Dense SyN exports in bounded device chunks written into one host array.
 
 See the [precision contract](DESIGN.md#precision-output-and-execution).
 
@@ -65,8 +70,8 @@ at `051f60d`. With one frame per batch and 200 updates per fit, the pair's
 root-mean-square transform error was **0.2318 voxels**. The recording's first
 frame stayed unchanged, and the next two frames measured **0.2036** and
 **0.2180**. Each passed the existing 0.30-voxel limit. The full 100-frame
-recording, CUDA, memory use and the other libraries were outside this Mac run.
-[Individual timings and accuracy results](research/performance/mac-cpu-051f60d.json)
+recording, CUDA, memory use and the other libraries were outside this Mac run;
+the [fixed-200 Coruscant run](#coruscant-fixed-200-run) covers them.
 
 ### Linear resampling follow-up
 
@@ -86,7 +91,7 @@ The four-thread baseline was `d25645d`. The two-thread baseline was `051f60d`,
 which already included the precision fixes. Affine resampling now builds
 coordinates from three short axis vectors. For the benchmark's one-axis shift,
 integer interpolation reads only the two contributing neighbors. It still uses
-voxel coordinates for exact rounding. [Individual timings and accuracy results](research/performance/mac-cpu-linear-resampling.json)
+voxel coordinates for exact rounding.
 
 In a separate four-thread spot check, we timed int64 pulls that combined rotation
 and translation. The median went from 25.85 to 22.07 ms for a matrix pull and
@@ -125,20 +130,42 @@ reduced the slice replay from 26.31 to 19.24 ms. The same change **slowed a
 paired warm calls per implementation. Both produced identical images and masks
 on the two workloads. The measured opportunity is specific to planar CPU replay.
 
-## Coruscant baseline
+## Coruscant fixed-200 run
 
-Reviewed on 2026-11-12: i9-14900K, RTX 5070, eight CPU threads. Eager revision
-`052488f` passes 37/45 registration cases and all 45 resampling cases. The eight
-registration failures are 3D SyN on voxreg/FireANTs CPU/CUDA, for pairs and
-recordings; these are accuracy failures, not execution errors. ANTsPy passes
-those cases. Planar CUDA SyN remains qualified: voxreg 1.436 s versus FireANTs
-1.130 s (about 27% slower). Do not combine this with the local profile below.
+Run `coruscant-fixed200-20261112-182802` (i9-14900K, RTX 5070, eight CPU threads,
+clean tree at `9107b0e`, protocol v4, 200 updates, five calls) passes **41/45**
+registration and **45/45** resampling cases, plus all lazy cases. Every voxreg
+case passes on CPU and CUDA, including 3D SyN pairs and the 100-frame 3D SyN
+recording (worst 0.232 voxels). The four failures are FireANTs 3D SyN on CPU and
+CUDA (0.304–0.362 voxels). ANTsPy passes every case.
 
-Lazy revision `2b1c787` fixes broadcast-zero templates expanding into input-sized
-serialized graphs. Both complete sweeps pass under protocol v2, with 64-frame
-128 MiB tasks, fitting batches of 16, one 4 GiB worker and unchanged policy across
-sizes. Times include metadata/graph construction, cold reads, compute and one
-buffered output write; cache handling is excluded.
+| SyN workload | Backend | Median s | Peak RAM GiB | Peak VRAM GiB | Worst RMS (vox) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2D+t, 100 frames | voxreg CUDA | 2.56 | 2.07 | 0.32 | 0.173 |
+| | FireANTs CUDA | 2.21 | 2.22 | 0.17 | 0.218 |
+| | voxreg CPU | 25.5 | 1.06 | | 0.170 |
+| | ANTsPy | 97.7 | 0.27 | | 0.135 |
+| 3D pair | voxreg CUDA | 1.94 | 1.95 | 0.64 | 0.232 |
+| | FireANTs CUDA | 2.31 | 2.18 | 0.31 | 0.304 (fail) |
+| | voxreg CPU | 44.6 | 1.41 | | 0.232 |
+| | ANTsPy | 188 | 0.50 | | 0.183 |
+| 3D+t, 100 frames | voxreg CUDA | 195 | 3.53 | 0.70 | 0.232 |
+| | FireANTs CUDA | 229 | 3.20 | 0.34 | 0.304 (fail) |
+| | voxreg CPU | 3,648 | 22.0 | | 0.232 |
+| | ANTsPy | 18,562 | 1.22 | | 0.183 |
+
+Planar CUDA SyN remains about 16% slower than FireANTs; volume CUDA SyN is faster
+and passes where FireANTs fails. CPU 3D+t SyN peaks at 22 GiB, about twice
+FireANTs, because the recording-wide float64 exports and fitting batches are
+resident together. The earlier 100-update baseline (`052488f`, 37/45, with
+voxreg 3D SyN at 0.306 voxels) is superseded.
+
+## Lazy streaming
+
+Lazy revision `2b1c787` (protocol v2, 64-frame 128 MiB tasks, fitting batches of
+16, one 4 GiB worker, CUDA) completes fixed-policy 1/4 GiB sweeps. Times include
+metadata/graph construction, cold reads, compute and one buffered output write;
+cache handling is excluded.
 
 | Operation | Input GiB | Median seconds | Peak process-tree RAM GiB | GPU allocated GiB |
 | --- | ---: | ---: | ---: | ---: |
@@ -147,45 +174,54 @@ buffered output write; cache handling is excluded.
 | Known-map resampling | 1 | 1.765 | 2.319 | 0.676 |
 | Known-map resampling | 4 | 6.753 | 2.376 | 0.676 |
 
-Baseline process-tree RSS is about 1.45 GiB. Fourfold input growth costs 4.01x/3.83x
-runtime and 11.2%/2.5% more peak RAM for registration/resampling; GPU allocation
-is unchanged. Brief registration worker pauses still occur at 4 GiB and resume;
-there are no input-sized graph warnings or worker restarts in the completed runs.
-This supports bounded working-state scaling over the measured range, not a
-universal or larger-than-RAM qualification. See [validation](VALIDATION.md#coruscant-benchmark-qualification).
+Baseline process-tree RSS is about 1.45 GiB. Fourfold input growth costs
+4.01x/3.83x runtime and 11.2%/2.5% more peak RAM for registration/resampling; GPU
+allocation is unchanged. Brief registration worker pauses occur at 4 GiB and
+resume. This supports bounded working-state scaling over the measured range, not
+a universal or larger-than-RAM qualification.
 
-Evidence under `artifacts/from-coruscant/`:
-- `coruscant-20261110-190108-{register,resample}-eager/`
-- `coruscant-lazy-fixed-20261112-025518-{register,resample}/`
+## Known performance characteristics
 
-The original stalled lazy run and the interrupted `025404` fixed attempt remain
-preserved but are excluded from completed-run statistics.
-
-## Latest local SyN profile
-
-The [2026-11-11 investigation](research/syn/PROFILE-20261111.md) measures a
-qualified planar CUDA gap: voxreg 1.867 s versus FireANTs 1.420 s, with matched
-batching and accuracy gates. Both volume CUDA arms fail the 0.30-voxel gate and
-remain unqualified. Small cache/batching/buffer prototypes did not establish a
-worthwhile safe improvement; no production optimization was promoted.
-
-## Fixed-work pilot
-
-The 200-update CPU 3D-pair pilot verifies all three actual accuracy counts as 200.
-With native SyN rates (voxreg/FireANTs 0.1, ANTsPy 0.2), truth RMS is 0.232014
-for voxreg, 0.303709 for FireANTs and 0.183072 for ANTsPy. The ANTs-only accuracy
-recheck is in `artifacts/fixed-count-200-native-rate-pilot/`; its previous
-step-0.1 pilot reached 0.204105. FireANTs remains above the unchanged 0.30 gate. One timed call per backend is
-only diagnostic; no new speed ranking or full-matrix qualification is claimed.
-See `artifacts/fixed-count-200-pilot/report.html` and
-[validation](VALIDATION.md#fixed-work-200-update-benchmark-pilot).
+- **Small isolated pairs on CUDA.** A single small 2D pair can be slower on CUDA
+  than on CPU: an October 2026 profile of a 112×128 rigid pair took about 200 ms
+  on CUDA versus 74 ms on CPU (8 threads), with about 209 microsecond-scale
+  kernels per update and the GPU busy roughly 11% of the time. A static
+  CUDA-graph replay of the optimizer was about 4.7× faster but is not
+  implemented. `device="auto"` still selects CUDA; pass `device="cpu"` for
+  isolated small pairs. Batching frames amortizes this overhead.
+- **CPU thread scaling saturates.** 24 threads were slower than 8 on a 32-volume
+  rigid control, dominated by large-tensor reductions.
+- **`torch.compile` was rejected** for NCC and SyN: cold compilation took 10–37 s,
+  parallel CUDA compilation was fragile, Dynamo hit specialization limits, and no
+  whole-call gain was qualified.
+- **SyN profile.** On 2026-11-11 (RTX 5080 Laptop, TF32 off, 100 updates), an
+  instrumented planar CUDA call put about 833 ms in candidate updates (281 ms
+  smoothing, 176 ms Jacobians), 364 ms in midpoint objectives and 274 ms in final
+  inversions. The cost is launch and field-operation overhead, not NCC. Cached
+  Gaussian kernels, paired inverse solves, paired Jacobian checks, cached support
+  arithmetic, convolution-based local-NCC sums and reused inverse buffers each
+  gave under 1% or changed trajectories, and were rejected. Removing Jacobian
+  guards or double finalization is not an acceptable way to close the gap.
+- **Dense transform export.** Forward and inverse SyN fields are evaluated in
+  bounded chunks (see the [design](DESIGN.md#precision-output-and-execution)).
+  On an RTX 5070, the ALD029 inverse (576×305×444, 1.74 GiB) previously ran out of
+  memory; it now completes in 1.03 s with a 245 MiB peak, and a forward export
+  of the same size in 0.70 s with 130 MiB. Time was flat for chunk targets of
+  32–256 MiB, so chunk size is not public. Small exports run as one chunk. On a
+  32-thread CPU, chunking costs about 20% over one unchunked pass.
+- **Finished frames.** One active linear frame batched with seven frames that
+  failed at once runs as fast as the frame alone (0.72 s versus 4.40 s before
+  batch compaction, 48×56×64 CPU volume, 60 updates). Releasing the final trial's
+  autograd graph before SyN finalization cut a 64³×4 CUDA pyramid peak from 702
+  to 501 MiB.
 
 ## Next measurements
 
-Resolve 3D SyN accuracy before claiming qualified volume performance. Attribute
-remaining SyN costs with controlled diagnostics, then retain changes only when
-repeated measurements improve runtime without weakening accuracy, support or
-precision. Rerun affected workloads after changes rather than repeating the
+Rerun the fixed-200 matrix at the current revision, since local NCC centering,
+batch compaction and nearest-tie handling changed float32 trajectories at roundoff
+level. Reduce CPU 3D+t SyN peak memory and the planar CUDA SyN gap with
+controlled diagnostics, retaining changes only when repeated measurements improve
+runtime without weakening accuracy, support or precision. Rerun affected workloads after changes rather than repeating the
 completed matrices without a new question.
 ANTsPy uses its Python API and retains its own optimizer, with metric-convergence
 stopping disabled for the fixed-work benchmark. Matching outer iteration counts

@@ -500,8 +500,7 @@ _EXPORT_CHUNK_BYTES = 256 * 2**20
 """Target device working set of one dense-export chunk, in bytes.
 
 Inverse export time on a 576 x 305 x 444 grid was flat from 32 to 256 MiB and
-slower above; 256 MiB keeps typical exports in one chunk. See
-`research/syn/INVERSE-EXPORT-20261204.md`.
+slower above; 256 MiB keeps typical exports in one chunk. See PERFORMANCE.md.
 """
 
 _EXPORT_BYTES_PER_POINT = 240

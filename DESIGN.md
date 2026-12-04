@@ -78,6 +78,13 @@ the caller's fixed grid: no role reversal or replicated slab. Mixed affine retai
 nine identifiable parameters with a unit orthogonal normal completion. Singleton
 source support has finite half-voxel extent, not zero thickness.
 
+The two mixed directions are different fitting problems, not inverse-equivalent
+runs. `register(moving=volume, fixed=slice)` samples the volume at native slice
+centres and has a through-plane gradient. `register(moving=slice, fixed=volume)`
+evaluates a constant-intensity singleton cell at volume centres: it has no
+measured through-plane gradient and covers only centres inside that cell. The
+singleton extent is the affine voxel cell, not an acquisition point-spread function.
+
 **SyN** optimizes two compositive midpoint-to-image fields using masked squared
 local NCC by default (radius 2), normalized updates and Gaussian regularization
 (default update sigma 1.5, total sigma 0.5 voxels). The public `syn_cc_radius`,
@@ -95,6 +102,29 @@ voxreg safety policy, not a required FireANTs optimizer step. It was introduced
 with native SyN (`2a65a6d`) from the local orientation-preserving requirement
 for diffeomorphisms, not copied from a vendor acceptance rule.
 See [validation limits](VALIDATION.md).
+
+Both halfway fields are fixed at the first and last sample of every axis. SyN
+therefore requires one or at least three fixed samples along each axis at every
+pyramid level; an axis with two samples could not deform and is rejected.
+
+### Relation to ITK/ANTs and FireANTs SyN
+
+Checked against pinned sources (ITK `5859e27`/`090ded2`, ANTs `73b37ce`,
+FireANTs `f8a9cc2`, Apache-2.0 since 2026-09-13); no code was copied.
+
+- **Update normalization:** voxreg scales each update by its maximum norm
+  through the full inverse lattice, so orientation and shear count. ITK's
+  `ScaleUpdateField` divides by spacing only. They agree on axis-aligned grids,
+  not on oblique anisotropic ones.
+- **Derivatives:** one joint halfway local-NCC objective is differentiated
+  through both pulls, as in FireANTs. ITK swaps image roles and uses a
+  window-centre approximation.
+- **Inverses:** ITK re-inverts both halfway fields every outer iteration.
+  voxreg inverts once at finalization (80 fixed-point iterations, fewer under a
+  certified CPU contraction bound). FireANTs optimizes an inverse-consistency
+  loss and does not export a SyN inverse.
+- **Learning rates:** the ANTs step is constant, and step units differ between
+  libraries, so equal nominal rates are not equal steps.
 
 ## Image pyramids
 
@@ -254,8 +284,15 @@ stage; voxreg deliberately applies shared masks throughout its explicit pipeline
 | Smoothing | PyTorch in field dtype; CPU SyN regularizers use scaled float32, restoring the field dtype |
 | Final interpolation | Original images, once; float64/integer inputs retain double; cubic always uses double until original-dtype restoration |
 
+Float32 SyN fields were adopted because field composition, Jacobians, inversion
+and backward passes, not NCC, dominated float64 cost (about 30% saved). Exact
+axis permutations/reversals skip packed derivative tensors. CPU scaled-float32
+smoothing applies only to the default sigma 1.5/0.5 kernels on nondifferentiable
+calls; other sigmas use the field dtype.
+
 Float32 NCC uses aligned global reductions and local pooling sums with
-roundoff-aware variance guards. SyN rejects lattices that become nonfinite or
+roundoff-aware variance guards. Local NCC first removes each frame's masked mean,
+computed in float64, so raw window moments do not cancel for large offsets. SyN rejects lattices that become nonfinite or
 singular in float32 working arithmetic rather than silently corrupting fields.
 Independent moving/fixed intensity transforms affect fitting only; original
 inputs are never modified. Preparation evaluates magnitude log1p/power in float64
@@ -354,11 +391,41 @@ Eager automatic batching uses a CPU cap and conservative CUDA memory estimates;
 and optional dense exports are not bounded by the batch size. Two equal-grid
 float64 SyN world fields alone cost 12× float32 image storage.
 
+The caps come from a CUDA sweep on an RTX 5080 Laptop GPU. On 1,024 real
+1×145×80 slices, rigid and affine ran about 4× faster at batch 256 than at 32,
+whereas SyN ran 1.36× slower at 256; a 32×40×48 volume control was fastest at 32
+for every model, and SyN ran out of memory at 256. Linear slice pairs therefore
+cap at 256, and SyN or volumes at 32. CUDA budgets are half of free plus reusable
+memory, at 512 B/voxel for linear models and 1,536 or 3,072 B/voxel for planar
+or volume SyN: conservative bounds from those controls, not allocator formulas.
+
+Within a linear fitting batch, frames that stop (converged, failed or skipped)
+keep their best state and leave the evaluated batch once at most half of it is
+still active, so a few slow frames do not make finished frames pay for every
+remaining update. Untransformed ROI samples, such as a linear fit's fixed mask,
+are computed once per level. Dense SyN exports are evaluated in flat C-order
+chunks of about 256 MiB device working set (240 B per voxel-frame budgeted),
+written into one preallocated host float64 array.
+
 Convergence uses a device-resident ITK-style window calculation, defaulting to
 50 values and threshold `1e-6`. A window greater than a level's iteration budget
 disables window-based convergence there. A batch stops before the next update
 when all frames are finished. In mixed batches, only active frames advance.
 Matching ITK's monitor does not mean matching its optimizer or final pose.
+
+The monitor reproduces ITK v4's `WindowConvergenceMonitoringFunction<double>`:
+it normalizes the window by the absolute energy accumulated since it started and
+uses a float32 first-order B-spline fit with an endpoint shifted by 1e-4, so a
+constant nonzero loss yields a small nonzero trend. `tests/data/convergence_itk.json`
+stores native ITK outputs for windows 2/10/20/50; the
+[C++ oracle](tests/data/itk_convergence_oracle/README.md) regenerates it.
+The 1e-6 default replaced ITK's 1e-8 after a 120-frame real-slice calibration
+(two recordings, CPU and CUDA, on the earlier float64-NCC rigid engine). It
+stopped frames at a median of about 78 updates, within 0.007 px RMS and 1e-5
+NCC² of 400-update controls. Windows of 10 or 20 lost up to 2e-4 NCC², and 1e-7
+rarely stopped before 100 updates. The calibration covers rigid slices only, not
+3D, affine or SyN. The window measures a recent objective trend, not pose
+stationarity, so the best valid trial is returned.
 
 Frame progress reports completed batches. The optional `callback` receives a
 `RegistrationUpdate` with owned NumPy frame indices, update counts and trial
@@ -407,8 +474,15 @@ precision, optimizers, masks, convergence or output conventions.
 | [stages.py](src/voxreg/stages.py) | Stage specifications, shared-option inheritance and per-frame pipeline execution |
 | [masks.py](src/voxreg/masks.py) | Physical binary ROI membership and metric-domain mask intersections |
 | [metrics.py](src/voxreg/metrics.py) | Per-frame objective selection, global/local NCC and chunked differentiable MI |
+| [progress.py](src/voxreg/progress.py) | Rich frame progress bars for eager calls and local Dask graphs |
+| [storage.py](src/voxreg/storage.py) | `bounded_threads` scheduler limiting read-ahead during local writes |
 
 No backend registry, public precision/compiler switch or transform-object
 framework is needed. [Tests](tests/) own mathematical contracts;
-[BENCHMARK.md](BENCHMARK.md) owns measurement policy. Older design milestones are
-linked in the [historical guide index](research/README.md#pre-cleanup-guides).
+[BENCHMARK.md](BENCHMARK.md) owns measurement policy. The long milestone
+narratives and research reports remain in Git history: see the pre-cleanup
+[design](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/DESIGN.md),
+[validation](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/VALIDATION.md)
+and [performance](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/PERFORMANCE.md)
+guides, and the [research reports](https://github.com/confusius-tools/voxreg/tree/a914700/research)
+last present at `a914700`.

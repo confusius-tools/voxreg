@@ -2,7 +2,8 @@ set windows-shell := ["pwsh.exe", "-c"]
 
 # Print the help message.
 @help:
-    echo "Usage: just [RECIPE]\n"
+    echo "Usage: just [RECIPE]"
+    echo ""
     just --list
 
 # Run all tests.
@@ -50,7 +51,7 @@ antspy-venv:
     test -x .venv-antspy/bin/python || uv venv --python 3.13 .venv-antspy
     uv pip install --python .venv-antspy/bin/python 'antspyx==0.6.3'
 
-# Render eager benchmark results as HTML; lazy runs include their own report.
+# Render eager and/or lazy benchmark results as one HTML report.
 [unix]
 [positional-arguments]
 benchmark-report output +results:

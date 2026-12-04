@@ -1,4 +1,4 @@
-"""SyN calibration behind the shared registration gate; see research/syn/REFERENCE.md."""
+"""SyN calibration behind the shared registration gate; see BENCHMARK.md."""
 
 from typing import Any
 

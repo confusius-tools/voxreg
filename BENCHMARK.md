@@ -21,8 +21,8 @@ default is an eight-frame smoke case. Explicit `--size-gib 1 4` runs the routine
 input-size/memory-scaling comparison. Eager recipes create/reuse an isolated
 Python 3.13 environment with ANTsPy 0.6.3; lazy mode does not install ANTsPy.
 
-Live entry points and helpers live in `benchmarks/`; examples and historical
-research/artifacts remain separate. Inspect modes without running work:
+Live entry points and helpers live in `benchmarks/`; examples and local
+`artifacts/` remain separate. Inspect modes without running work:
 
 ```bash
 uv run --extra benchmarks python benchmarks/benchmark_register.py --list
@@ -138,6 +138,13 @@ FireANTs also uses its configured schedule for final inverse optimization; ANTs
 refines inverse fields within outer iterations. Equal outer counts are not equal
 computational work. The production `register` default remains 100 updates.
 
+Metric-convergence stopping is disabled because native monitors differ. FireANTs
+fits a 10-value slope to the summed batch loss, so its stopping depends on batch
+composition; in earlier rigid pair runs it stopped after 19 updates and failed
+the truth gate (0.48–0.54 voxels RMS). FireANTs' `Image` builds physical geometry
+in float32 regardless of its dtype argument, so its geometry precision is not
+matched to voxreg's float64.
+
 Complete fixed→moving pulls are scored through `ants.apply_transforms_to_points`
 over **every fixed-grid centre**, explicitly applying the returned forward list
 without implicit inversion. Scoring is outside timing. Transform files written
@@ -167,9 +174,14 @@ polling occurs only in its worker (20 ms; short peaks may be missed). Peak RSS
 includes imports and loaded resident inputs; CUDA figures exclude driver/context,
 reserved memory and non-Torch allocations. Accuracy covers the full workload.
 
-The shared registration gate is operator-selected, supported by the
-[matched single-resolution ANTsPy reference](research/syn/REFERENCE.md), not a
-universal correctness standard. It applies to every registration model. The
+The shared registration gate is operator-selected, not a universal correctness
+standard, and applies to every registration model. It is the worst error of a
+matched single-resolution ANTsPy 0.6.3 SyN reference, rounded up to one decimal:
+`SyNOnly`, identity start, CC radius 2, `grad_step` 0.1, flow/total variances
+2.25/0.25, shrink 1, no smoothing, float32 and native convergence `[100,1e-7,8]`.
+Its worst full-grid RMS was 0.227 voxels for the planar series and 0.282 for the
+volume series (identity: 0.695 and 0.508). Settings, per-pose errors and input
+hashes are in `benchmarks/_benchmark_syn_reference.py`. The
 resampling oracle is independent float64 SciPy interpolation on common physical
 centre support, with validity-mask checks. No old/new or cross-device agreement
 is used as an acceptance gate.
