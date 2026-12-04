@@ -127,11 +127,12 @@ models raise an error. In a pipeline containing SyN, shared `syn_` options apply
 only to its SyN stage. Smoothing values are standard deviations, not ANTs field
 variances. Local CC uses a uniformly weighted rectangular window.
 
-With `return_transforms=True`, `forward_transforms` are physical pulls:
-**`moving_world = matrix @ fixed_world`**, in **z/y/x, mm**. Linear models return
-matrices and their inverses; SyN returns complete forward displacements on the
-fixed grid and inverse displacements on the moving grid. Both attributes are
-`None` by default. `transforms` remains a compatibility alias for `forward_transforms`.
+With `return_transforms=True`, `result["forward/transform"]` holds physical pulls:
+**`moving_world = matrix @ fixed_world`**, in **z/y/x, mm**, and
+`result["inverse/transform"]` the reverse pulls. Linear models return matrices
+and their inverses; SyN returns complete forward displacements on the fixed grid
+and inverse displacements on the moving grid. Without it, the `forward` and
+`inverse` groups are absent; test with `"forward" in result`.
 
 Pass original linear intensities when using `center_moments`; logarithms and other
 nonlinear preprocessing change its centroid weights. Noncoplanar slice pairs
@@ -255,7 +256,7 @@ Only supported ROI samples contribute to the joint histogram. Both SyN halfway
 images are differentiated. Spatial chunking and recomputation during backward
 bound bin-weight workspace; this does not bound full image/output storage.
 
-`diagnostics.objective` and metric callbacks report **negative MI in nats**;
+`diagnostics.objective` and `RegistrationUpdate.objective` report **negative MI in nats**;
 lower is better. The diagnostics record bins, kernel width and range policy.
 SyN's `ncc_squared` remains a separate endpoint NCC check, regardless of the
 fitting metric. MI values are not comparable to NCC or across stages/levels.
@@ -359,9 +360,9 @@ status describes the final stage/level; it does not assert that every earlier
 stage converged. Objectives from different metrics or levels are not combined.
 
 Progress callbacks count completed stage/frame work units, with a total of
-`number_of_frames * number_of_stages`, including skipped frames. Metric callbacks
-retain their three arguments; update clocks reset per stage and level, and losses
-from different stages/levels must not be compared. Reports run stage by stage.
+`number_of_frames * number_of_stages`, including skipped frames. In `callback`
+updates, `n_iterations` resets per stage and level, and objectives from different
+stages/levels must not be compared. Reports run stage by stage.
 
 ## Multi-resolution fitting
 
@@ -393,8 +394,8 @@ on the original fixed grid, even if the final shrink factor exceeds one.
 each level; `shrink_factor`, `smoothing_sigma` (mm) and `iteration_budget` describe
 the schedule. The usual `n_iterations` sums actual updates across levels;
 `objective` describes the final level, and `status` includes final safety checks.
-Failed or converged frames are retried at the next level. Metric callback clocks
-restart at each level, with reports ordered coarse to fine within each batch;
+Failed or converged frames are retried at the next level. Callback
+`n_iterations` restart at each level, with reports ordered coarse to fine within each batch;
 losses from different levels must not be compared.
 
 Image smoothing in mm is separate from `syn_update_sigma` and `syn_total_sigma`,
@@ -517,10 +518,10 @@ while the first fit waits for its reference. Waiting between groups can reduce
 throughput. Use `scheduler="synchronous"` to run one local task at a time.
 PyTorch can still use its own CPU threads within each fit.
 
-Metric/progress callbacks run in tasks, with global frame indices/work offsets;
+`callback` and progress callables run in tasks, with global frame indices;
 distributed callbacks execute on workers, not the client. They must be serializable.
-Execution order can make progress offsets nonmonotonic; retries/recomputation repeat
-notifications. Default `progress="auto"` shows one Rich frame bar for local Dask
+Progress callables receive cumulative counts within each process; retries and
+recomputation repeat notifications. Default `progress="auto"` shows one Rich frame bar for local Dask
 execution, with the same style as eager registration. It advances when complete
 source chunks finish, including all stages, and starts only after graph preparation.
 `progress=False`/`None` stays silent; a callable overrides the bar. Distributed

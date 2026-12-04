@@ -199,8 +199,8 @@ def register(
         overflow raises ValueError rather than producing nonfinite fitting values.
         Both controls are shared across stages and do not modify input data.
     metric : {"ncc", "local_ncc", "mi"}, optional
-        Fitting objective. None preserves global squared NCC for linear models
-        and rectangular local squared NCC for SyN. Explicit ncc selects global
+        Fitting objective. If not provided, linear models use global squared NCC
+        and SyN uses rectangular local squared NCC. Explicit ncc selects global
         squared NCC for any model. local_ncc explicitly selects SyN local NCC.
         mi selects Gaussian-Parzen mutual information.
         MI independently maps each native fitting image's min/max to [0, 1]
@@ -223,9 +223,10 @@ def register(
         points keep the existing frame-minimum fill and support mask. Nearest
         is suitable for labels, not automatically for integer intensities.
     return_transforms : bool, default: False
-        Return forward/inverse linear matrices or complete SyN displacement fields.
-        Otherwise forward_transforms and inverse_transforms are None; fitting, resampling
-        and diagnostics are unchanged. Dense fields are not exported or accumulated.
+        Whether to return forward/inverse linear matrices or complete SyN
+        displacement fields as the `forward` and `inverse` result groups, which are
+        otherwise absent; fitting, resampling and diagnostics are unchanged. Dense
+        fields are not exported or accumulated.
         Warning: on equal fixed/moving grids, the two float64, three-component
         SyN fields require 12x the uncompressed image storage of a float32 recording
         (48 bytes per voxel versus 4), plus temporary assembly memory. For example,
@@ -233,7 +234,7 @@ def register(
         or input dtypes change this ratio. batch_size does not bound returned fields.
     batch_size : int, optional
         Maximum number of independent frames per resident optimization chunk.
-        None (default) chooses automatically: CPU uses up to 32 frames; CUDA uses
+        If not provided, it is chosen automatically: CPU uses up to 32 frames; CUDA uses
         available VRAM (including reusable Torch cache), the larger image size and
         a conservative method-specific working-set estimate with 50% headroom.
         Lazy tasks follow source time chunks; this option controls fitting batches
@@ -253,7 +254,7 @@ def register(
     shrink_factors : sequence of int, default: (1,)
         Positive integer downsampling factors, ordered coarse to fine
         (nonincreasing). Each axis retains at least two samples, except singleton
-        slice axes, which remain singleton. Levels stride the original grids
+        slice axes, which remain singleton; SyN requires one or at least three. Levels stride the original grids
         starting at index zero; trailing samples may be omitted. The final factor
         need not be one: output always uses the original fixed grid.
     smoothing_sigmas : sequence of float, default: (0.0,)

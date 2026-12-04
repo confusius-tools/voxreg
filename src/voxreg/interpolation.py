@@ -214,7 +214,7 @@ def sample_cubic_spline(
     Raises
     ------
     ValueError
-        If cubic overshoot cannot be represented finitely in the source dtype.
+        If floating cubic samples are not finite in float64.
     """
     count = max(len(spline.images), len(coordinates))
     shape = coordinates.shape[1:-1]

@@ -51,8 +51,8 @@ coordinate offset and stride. It is not necessarily the stored voxel-to-world
 affine; `voxreg.position_to_world(data)` supplies this map. Identity world motion
 can therefore resample unequal grids without estimating geometry as motion.
 
-Opt-in `forward_transforms` and `inverse_transforms` expose both directions for
-all models. `voxreg.resample` applies either complete pull to original intensities
+Opt-in `forward/transform` and `inverse/transform` result groups expose both
+directions for all models. `voxreg.resample` applies either complete pull to original intensities
 on CPU/CUDA without fitting. Dense fields must match the reference lattice;
 linear matrices can be applied on any supported reference lattice.
 
@@ -146,7 +146,7 @@ and max_iterations outcomes permit the next stage. The final summary preserves
 the originating failure status and sums update counts and phase timings across
 stages; validation/orchestration overhead is recorded separately. Independent
 stage datasets retain model-specific variables and differing pyramid schedules
-without padding or comparing their losses. Metric callback clocks restart per
+without padding or comparing their losses. Callback `n_iterations` restart per
 stage/level; progress counts completed stage/frame work units.
 
 Identity is the default. Matrix-valued `initialization` aliases
@@ -295,8 +295,8 @@ interpolation fallback. Integer knots return original samples exactly.
 
 Cubic stencil extension does not change geometric support or outside fills.
 Floating overshoot is retained and checked against the original dtype's finite
-range. Integer cubic samples within `32 * float64_epsilon * max(1, abs(value))`
-of a half-integer are snapped to that half-integer before nearest-even rounding
+range. Integer cubic samples, offset by the even background level and scaled,
+within `4 * float64_epsilon * max(1, abs(sample))` of a half-integer are snapped to that half-integer before nearest-even rounding
 and dtype clipping; this stabilizes exact ties against coefficient roundoff.
 Floating outputs are not snapped. Fitting and displacement-field interpolation
 remain linear. CPU/CUDA interpolation oracle checks pass; performance remains
@@ -360,9 +360,10 @@ disables window-based convergence there. A batch stops before the next update
 when all frames are finished. In mixed batches, only active frames advance.
 Matching ITK's monitor does not mean matching its optimizer or final pose.
 
-Frame progress reports completed batches. Optional metric callbacks report owned
-NumPy arrays of frame indices, update counts and trial objectives; they can add
-CUDA synchronization and do not change best-valid return semantics.
+Frame progress reports completed batches. The optional `callback` receives a
+`RegistrationUpdate` with owned NumPy frame indices, update counts and trial
+objectives, plus `get_images()` for on-demand trial images; it can add CUDA
+synchronization and does not change best-valid return semantics.
 
 ## Registration entry and engine boundaries
 
