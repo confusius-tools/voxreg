@@ -589,3 +589,16 @@ def test_stopped_frames_leave_the_evaluated_batch(recording_factory, monkeypatch
         batch["forward"].to_dataset()["transform"][0],
         alone["forward"].to_dataset()["transform"][0],
     )
+
+
+def test_rigid_diagnostics_record_their_rotation_center(linear_pair_factory):
+    """Centered rigid parameters are interpretable without an initialization."""
+    fixed, moving, _ = linear_pair_factory(False)
+    result = register(moving, fixed, max_iterations=1, device="cpu", progress=False)
+    center = position_to_world(fixed) @ np.r_[(np.array(fixed.shape) - 1) / 2, 1]
+    np.testing.assert_allclose(
+        result["diagnostics"].to_dataset().attrs["rotation_center_zyx_mm"],
+        center[:3],
+        rtol=0,
+        atol=1e-9,
+    )

@@ -738,7 +738,8 @@ def run_linear(
             **(
                 {"transform": transform, "center_zyx_mm": plane.center.tolist()}
                 if transform != "rigid"
-                else {}
+                # Rigid rotation/translation diagnostics are centered here.
+                else {"rotation_center_zyx_mm": plane.center.tolist()}
             ),
             **(
                 {

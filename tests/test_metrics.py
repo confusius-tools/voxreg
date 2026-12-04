@@ -6,10 +6,11 @@ import torch
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
+from scipy.ndimage import gaussian_filter
 from scipy.special import softmax
 
 from voxreg import Stage, position_to_world, register, resample
-from voxreg.metrics import Metric
+from voxreg.metrics import Metric, compute_local_ncc
 from voxreg.preparation import prepare_fitting_images
 
 
@@ -291,3 +292,29 @@ def test_mi_later_stage_validation_is_eager(linear_pair_factory, monkeypatch):
             transform=("rigid", Stage("affine", metric="mi", mi_bins=1)),
             progress=False,
         )
+
+
+@pytest.mark.parametrize("offset", [0.0, 1.0, 1000.0])
+def test_float32_local_ncc_survives_large_intensity_offsets(offset):
+    """Shift-invariant local correlation keeps float32 precision under offsets."""
+    rng = np.random.default_rng(5)
+    a = gaussian_filter(rng.random((20, 20, 20)), 1.5)
+    b = 0.8 * a + 0.2 * gaussian_filter(rng.random((20, 20, 20)), 1.5)
+    scale = 1e-4 * max(offset, 1)
+    x, y = (
+        (offset + scale * (a - a.mean()) / a.std())[None],
+        (offset + scale * (b - b.mean()) / b.std())[None],
+    )
+    valid = torch.ones(x.shape, dtype=torch.bool)
+    expected, expected_meaningful = compute_local_ncc(
+        torch.tensor(x), torch.tensor(y), valid, 2
+    )
+    actual, meaningful = compute_local_ncc(
+        torch.tensor(x, dtype=torch.float32),
+        torch.tensor(y, dtype=torch.float32),
+        valid,
+        2,
+    )
+    assert expected_meaningful.item() and meaningful.item()
+    assert expected.item() < -0.5
+    assert_allclose(actual.item(), expected.item(), rtol=1e-3)

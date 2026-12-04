@@ -5,6 +5,7 @@ from dataclasses import replace
 from time import perf_counter
 from typing import Literal
 
+import dask
 import numpy as np
 import numpy.typing as npt
 import torch
@@ -91,7 +92,8 @@ def register(
     moving : xarray.DataArray
         Finite real VoxelData: NumPy-backed (k, j, i) image pairs or NumPy/Dask
         (time, k, j, i) recordings. Dask-backed images/masks/seeds return lazy
-        recording results; spatial registration pairs remain eager.
+        recording results; Dask inputs of a spatial pair are computed and the
+        pair is registered eagerly.
         World coordinates may use VoxelData length units (m, cm, mm, um/µm, nm);
         fixed, moving and masks may use different units. Geometry is normalized
         to mm. Output images retain the fixed grid's native coordinates and units.
@@ -417,7 +419,11 @@ def register(
     diagnostic. Positive sampled Jacobians are enforced for accepted states but
     are not a proof of global invertibility; inverse_error reports two-sided
     residual-map error on the fixed virtual lattice, before the affine seed.
-    Final composition failure falls back to the seed with invalid_transform.
+    SyN reports invalid_transform in two cases: a candidate update with a
+    nonpositive sampled Jacobian stops the frame but keeps its best accepted
+    fields, which are exported and resampled; a final composition failure
+    discards the fields and falls back to the seed. Compare n_iterations or the
+    exported residual to tell them apart.
     Separate arbitrary ITK-style pre-transform chains remain unsupported.
     Fewer than two valid sample centers flags insufficient overlap; zero/invalid
     variance flags an invalid metric. No fixed coverage percentage is required.
@@ -445,6 +451,23 @@ def register(
     rounding and range clipping. Metrics exclude invalid sample centers; outside
     output values use each original moving frame's minimum.
     """
+    from voxreg.lazy import has_lazy_data, register_lazy
+
+    inputs = (moving, fixed, fixed_mask, moving_mask, initial_transform, initialization)
+    if (
+        isinstance(moving, xr.DataArray)
+        and "time" not in moving.dims
+        and has_lazy_data(*inputs)
+    ):
+        # A spatial pair is a single bounded fit; load all its inputs together.
+        (
+            moving,
+            fixed,
+            fixed_mask,
+            moving_mask,
+            initial_transform,
+            initialization,
+        ) = dask.compute(*inputs)
     settings = RegistrationSettings(
         fixed_mask=fixed_mask,
         moving_mask=moving_mask,
@@ -474,8 +497,6 @@ def register(
         callback=callback,
         callback_interval=callback_interval,
     )
-    from voxreg.lazy import has_lazy_data, register_lazy
-
     if has_lazy_data(
         moving, fixed, fixed_mask, moving_mask, initial_transform, initialization
     ):

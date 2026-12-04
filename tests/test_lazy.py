@@ -291,8 +291,6 @@ def test_deferred_data_errors_and_oversized_source_blocks(recording_factory):
         lazy["images"].to_dataset()["registered"].isel(time=2).compute(
             scheduler="synchronous"
         )
-    with pytest.raises(TypeError, match="spatial image pairs"):
-        register(data.isel(time=0, drop=True).chunk(j=8), data.isel(time=0, drop=True))
 
 
 @pytest.mark.parametrize("interpolation", ["linear", "nearest", "bspline"])
@@ -934,3 +932,21 @@ def test_lazy_resampling_graph_holds_one_spatial_source(recording_factory):
     assert len(graph) < 2 * image.nbytes
     expected, _ = resample(image, image, np.eye(4), device="cpu")
     assert_array_equal(resampled.compute(scheduler="synchronous")[3], expected)
+
+
+def test_spatial_pair_with_dask_inputs_registers_eagerly(linear_pair_factory):
+    """Dask-backed spatial images and masks are loaded and fitted eagerly."""
+    fixed, moving, _ = linear_pair_factory(False)
+    mask = fixed.copy(data=np.ones(fixed.shape, dtype=bool))
+    options: RegistrationOptions = {
+        "device": "cpu",
+        "max_iterations": 3,
+        "return_transforms": True,
+        "progress": False,
+    }
+    expected = register(moving, fixed, fixed_mask=mask, **options)
+    actual = register(moving, fixed.chunk(), fixed_mask=mask.chunk(), **options)
+    registered = actual["images"].to_dataset()["registered"]
+    assert isinstance(registered.data, np.ndarray)
+    xr.testing.assert_identical(actual["images"], expected["images"])
+    xr.testing.assert_identical(actual["forward"], expected["forward"])

@@ -219,6 +219,16 @@ def compute_local_ncc(moving, fixed, valid, radius):
     dtype = torch.float64 if moving.dtype == torch.float64 else torch.float32
     x, y = moving.to(dtype), fixed.to(dtype)
     w = valid.to(dtype)
+    axes = tuple(range(1, x.ndim))
+    # Correlation is shift-invariant; removing each frame's masked mean keeps the
+    # raw window moments below from cancelling for large intensity offsets.
+    # Float64 means make the float32 offsets independent of batch composition.
+    with torch.no_grad():
+        weights = valid.double()
+        support = weights.sum(dim=axes, keepdim=True).clamp_min(1)
+        x_mean = (weights * x.double()).sum(dim=axes, keepdim=True) / support
+        y_mean = (weights * y.double()).sum(dim=axes, keepdim=True) / support
+    x, y = x - x_mean.to(dtype), y - y_mean.to(dtype)
     stats = _sum_neighborhoods(
         torch.stack((w, w * x, w * y, w * x * x, w * y * y, w * x * y), dim=1), radius
     )
@@ -234,7 +244,6 @@ def compute_local_ncc(moving, fixed, valid, radius):
         tolerance_y = epsilon * (syy + sy * sy / count).abs()
     usable = valid & (n > 1) & (vx > tolerance_x) & (vy > tolerance_y)
     cc = ((sxy - sx * sy / count).square() / (vx * vy).clamp_min(1e-24)).clamp(max=1)
-    axes = tuple(range(1, x.ndim))
     counts = usable.sum(dim=axes)
     loss = -torch.where(usable, cc, 0).sum(dim=axes) / counts.clamp_min(1)
     return loss, counts > 1
