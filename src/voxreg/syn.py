@@ -52,7 +52,23 @@ from voxreg.sampling import (
 
 @lru_cache(maxsize=4)
 def _build_cpu_smoothing_weights(sigma, dimensions):
-    """Build cached CPU smoothing kernels for SyN's two fixed sigmas."""
+    """Build cached CPU smoothing kernels for SyN's two fixed sigmas.
+
+    Parameters
+    ----------
+    sigma : float
+        Gaussian standard deviation, in voxels.
+    dimensions : int
+        Number of spatial axes, which is also the number of field components.
+
+    Returns
+    -------
+    radius : int
+        Kernel half-width, in voxels.
+    weights : tuple of torch.Tensor
+        One normalized depthwise kernel per axis, for grouped convolution over
+        the field components.
+    """
     radius = int(3 * sigma + 0.5)
     positions = torch.arange(-radius, radius + 1, dtype=torch.float32, device="cpu")
     kernel = torch.exp(-0.5 * (positions / sigma).square())
@@ -123,7 +139,38 @@ def _compute_midpoint_loss(
     parameters=None,
     metric_function=None,
 ):
-    """Compute the differentiable halfway objective and common support."""
+    """Compute the differentiable halfway objective and common support.
+
+    Parameters
+    ----------
+    images : torch.Tensor
+        Moving fitting images, shaped (batch, *spatial).
+    fixed_images : torch.Tensor
+        Fixed fitting image, broadcastable to `images`.
+    moving_sampler, fixed_sampler : tuple
+        Prepared halfway sampling geometry for each side.
+    uf, um : torch.Tensor
+        Fixed- and moving-side halfway displacements, shaped
+        (batch, components, *spatial).
+    radius : int
+        Local NCC window half-width, in voxels.
+    metric_masks : MetricMasks, optional
+        ROIs intersected with the support. If not provided, only geometric
+        support is used.
+    parameters : torch.Tensor, optional
+        Centered affine seed parameters, needed when `metric_masks` is given.
+    metric_function : callable, optional
+        Alternative metric. If not provided, local NCC is used.
+
+    Returns
+    -------
+    loss : torch.Tensor
+        Per-frame objective, shaped (batch,); lower is better.
+    meaningful : torch.Tensor
+        Whether each frame's objective is statistically usable.
+    valid : torch.Tensor
+        Boolean samples shared by both halfway images.
+    """
     moved, mv = sample_prepared(images, um, moving_sampler, fitting=True)
     stationary, fv = sample_prepared(fixed_images, uf, fixed_sampler, fitting=True)
     valid = mv & fv
@@ -140,7 +187,32 @@ def _compute_midpoint_loss(
 def _build_candidate_fields(
     uf, um, gf, gm, grid, learning_rate, update_sigma, total_sigma
 ):
-    """Build independent halfway updates and check their sampled Jacobians."""
+    """Build independent halfway updates and check their sampled Jacobians.
+
+    Parameters
+    ----------
+    uf, um : torch.Tensor
+        Current fixed- and moving-side halfway displacements.
+    gf, gm : torch.Tensor
+        Loss gradients with respect to `uf` and `um`.
+    grid : FieldGrid
+        Working field lattice.
+    learning_rate : float
+        Largest update displacement, in native voxels, after gradient
+        normalization.
+    update_sigma : float
+        Gradient smoothing standard deviation, in voxels.
+    total_sigma : float
+        Composed-field smoothing standard deviation, in voxels.
+
+    Returns
+    -------
+    uf, um : torch.Tensor
+        Candidate halfway displacements.
+    admissible : torch.Tensor
+        Whether both candidates of each frame have finite, positive sampled
+        Jacobian determinants.
+    """
     broadcast = (slice(None),) + (None,) * (len(grid.shape) + 1)
     candidates = []
     for old, gradient in ((uf, gf), (um, gm)):
@@ -192,7 +264,74 @@ def _fit(
     metric_masks=None,
     metric_function=None,
 ):
-    """Fit independent halfway fields and finalize their best valid state in double."""
+    """Fit independent halfway fields and finalize their best valid state in double.
+
+    Parameters
+    ----------
+    images : torch.Tensor
+        Moving fitting images, shaped (batch, *spatial).
+    target : torch.Tensor
+        Fixed fitting image, shaped (*spatial).
+    plane : Plane or SpatialGrid
+        Batch geometry of the affine seed pulls.
+    grid : FieldGrid
+        Physical field lattice on the fixed grid.
+    fixed_plane : Plane or SpatialGrid
+        Identity geometry for sampling the fixed image.
+    parameters : torch.Tensor
+        Centered affine seed parameters, shaped (batch, n_parameters).
+    reference : torch.Tensor
+        Boolean frames preserved exactly as the reference.
+    max_iterations : int
+        Update budget per frame.
+    learning_rate : float
+        Largest update displacement, in native voxels.
+    convergence_window_size : int
+        Loss samples in each convergence window.
+    convergence_minimum_value : float
+        Window convergence threshold.
+    update_sigma, total_sigma : float
+        Gradient and composed-field smoothing standard deviations, in voxels.
+    radius : int
+        Local NCC window half-width, in voxels.
+    callback : callable, optional
+        Receives steps, losses and an image loader during fitting.
+    callback_interval : int
+        Updates between callback reports.
+    initial_fields : tuple of torch.Tensor, optional
+        Fixed- and moving-side halfway displacements to start from. If not
+        provided, fitting starts from zero fields.
+    finalize : bool, default: True
+        Whether to invert, compose and validate the best fields in float64.
+    active_frames : torch.Tensor, optional
+        Boolean frames to fit; others are marked skipped. If not provided,
+        every non-reference frame is fitted.
+    metric_masks : MetricMasks, optional
+        ROIs intersected with halfway support.
+    metric_function : callable, optional
+        Alternative metric. If not provided, local NCC is used.
+
+    Returns
+    -------
+    forward : torch.Tensor
+        Best fixed-to-moving residual displacement, or the halfway fixed-side
+        field when `finalize` is false.
+    inverse : torch.Tensor
+        Best moving-to-fixed residual displacement, or the halfway moving-side
+        field when `finalize` is false.
+    steps : torch.Tensor
+        Updates taken by each frame.
+    status : torch.Tensor
+        Integer status code of each frame.
+    objective : torch.Tensor
+        Objective at the best fields, NaN where unusable.
+    error : torch.Tensor or None
+        Largest inverse-consistency residual norm per frame, in voxels; not
+        provided when `finalize` is false.
+    min_jacobian : torch.Tensor or None
+        Smallest sampled forward Jacobian determinant per frame, one for
+        zeroed inadmissible frames; not provided when `finalize` is false.
+    """
     physical_grid = grid
     # Only origin-free working field arithmetic is reduced; export geometry stays double.
     grid = replace(
@@ -282,7 +421,24 @@ def _fit(
         if callback is not None and (finished or iteration % callback_interval == 0):
 
             def load_images(uf=uf, um=um, valid=valid):
-                """Sample both trial halfway-space images on request."""
+                """Sample both trial halfway-space images on request.
+
+                Parameters
+                ----------
+                uf, um : torch.Tensor
+                    Trial halfway displacements, bound at definition time.
+                valid : torch.Tensor
+                    Trial support, bound at definition time.
+
+                Returns
+                -------
+                stationary : torch.Tensor
+                    Fixed image pulled to halfway space.
+                moved : torch.Tensor
+                    Moving images pulled to halfway space.
+                valid : torch.Tensor
+                    Boolean support shared by both images.
+                """
                 with torch.no_grad():
                     moved, _ = sample_prepared(images, um, moving_sampler, fitting=True)
                     stationary, _ = sample_prepared(
@@ -338,7 +494,8 @@ def _fit(
             steps,
             torch.where(status == 0, 5, status),
             objective,
-            steps.new_zeros(b),
+            None,
+            None,
         )
     with torch.no_grad():
         # Final inversion, validation and exported displacements retain double arithmetic.
@@ -385,7 +542,17 @@ def _fit(
         )
         objective = torch.where(meaningful & ~constant, objective, torch.nan)
         status = torch.where(status == 0, 5, status)
-    return forward, inverse, steps, status, objective, torch.maximum(left, right)
+        # Zeroed inadmissible fields are identities, whose determinant is one.
+        min_jacobian = torch.where(admissible, determinant.flatten(1).amin(dim=1), 1)
+    return (
+        forward,
+        inverse,
+        steps,
+        status,
+        objective,
+        torch.maximum(left, right),
+        min_jacobian,
+    )
 
 
 def _fit_pyramid(
@@ -403,7 +570,29 @@ def _fit_pyramid(
     records,
     **options,
 ):
-    """Carry both physical halfway maps between levels, then finalize natively."""
+    """Carry both physical halfway maps between levels, then finalize natively.
+
+    Parameters
+    ----------
+    images, target, plane, grid, fixed_plane, parameters, reference
+        Native-grid inputs, as for `fit`.
+    moving : xarray.DataArray
+        Moving VoxelData of the batch, used to build each level's grid.
+    fixed : xarray.DataArray
+        Fixed VoxelData, used to build each level's grid.
+    schedule : tuple of tuple
+        Shrink factors, smoothing sigmas in mm and update budgets per level.
+    records : list of dict
+        Receives this batch's per-level steps, statuses and objectives.
+    **options
+        Remaining `fit` options shared by every level.
+
+    Returns
+    -------
+    forward, inverse, steps, status, objective, error, min_jacobian
+        As for `fit`, with `steps` summed over levels and a status that keeps
+        native finalization failures.
+    """
     from voxreg.pyramid import make_level, resize_halfway
     from voxreg.transforms import configure_transform
 
@@ -443,7 +632,7 @@ def _fit_pyramid(
             if metric_masks is None
             else MetricMasks(*metric_masks.sources, level_fixed, geometry)
         )
-        uf, um, steps, status, objective, _ = _fit(
+        uf, um, steps, status, objective, _, _ = _fit(
             level_images,
             level_target[0],
             geometry,
@@ -474,7 +663,7 @@ def _fit_pyramid(
         "max_iterations": 0,
         "callback": None,
     }
-    forward, inverse, _, native_status, _, error = _fit(
+    forward, inverse, _, native_status, _, error, min_jacobian = _fit(
         images,
         target,
         plane,
@@ -493,6 +682,7 @@ def _fit_pyramid(
         status,
         objective,
         error,
+        min_jacobian,
     )
 
 
@@ -693,7 +883,22 @@ def _build_inverse_world_field(residual, grid, matrices, fixed, moving, out=None
 
 
 def _build_labeled_field(values, template, convention):
-    """Label complete world displacements on the template's native lattice."""
+    """Label complete world displacements on the template's native lattice.
+
+    Parameters
+    ----------
+    values : numpy.ndarray
+        World z/y/x displacements in mm, shaped (time, 3, K, J, I).
+    template : xarray.DataArray
+        VoxelData recording whose grid and time labels the field takes.
+    convention : str
+        Pull direction recorded in the attributes.
+
+    Returns
+    -------
+    xarray.DataArray
+        Displacement VoxelData shaped (time, K, J, I, 3).
+    """
     # Scalar VoxelData coordinates/affine index survive the extra vector dimension.
     result = xr.concat(
         [template.copy(data=values[:, component]) for component in range(3)],
@@ -804,11 +1009,33 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
             timings["upload"] += perf_counter() - start
 
             def report(steps, loss, load_images, first=first, last=last):
-                """Report owned CPU arrays with recording-wide frame indices."""
+                """Report owned CPU arrays with recording-wide frame indices.
+
+                Parameters
+                ----------
+                steps : torch.Tensor
+                    Updates taken by each frame at the current level.
+                loss : torch.Tensor
+                    Trial objective of each frame, NaN where unusable.
+                load_images : callable
+                    Returns device halfway images and support on request.
+                first, last : int
+                    Recording-wide frame range of the batch, bound at definition.
+                """
                 assert callback is not None
 
                 def get_images():
-                    """Copy trial halfway-space snapshots to the CPU on request."""
+                    """Copy trial halfway-space snapshots to the CPU on request.
+
+                    Returns
+                    -------
+                    fixed : numpy.ndarray
+                        Fixed image in halfway space for each frame.
+                    moving : numpy.ndarray
+                        Trial moving image in halfway space for each frame.
+                    valid : numpy.ndarray
+                        Boolean support of each frame.
+                    """
                     stationary, moved, valid = load_images()
                     return (
                         stationary.cpu().numpy().copy(),
@@ -845,35 +1072,41 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
                 if schedule is not None
                 else {}
             )
-            forward, inverse, steps, status, objective, error = fit_method(
-                images,
-                stationary,
-                batch_grid,
-                grid,
-                fixed_plane,
-                parameters,
-                reference,
-                max_iterations=max_iterations,
-                learning_rate=learning_rate,
-                convergence_window_size=convergence_window_size,
-                convergence_minimum_value=convergence_minimum_value,
-                update_sigma=update_sigma,
-                total_sigma=total_sigma,
-                radius=radius,
-                metric_function=metric_function,
-                callback=report if callback is not None else None,
-                callback_interval=callback_interval,
-                **(
-                    {
-                        "active_frames": torch.tensor(
-                            active_frames[first:last], device=device
-                        )
-                    }
-                    if active_frames is not None
-                    else {}
-                ),
-                **pyramid_options,
-                **({"metric_masks": metric_masks} if metric_masks is not None else {}),
+            forward, inverse, steps, status, objective, error, min_jacobian = (
+                fit_method(
+                    images,
+                    stationary,
+                    batch_grid,
+                    grid,
+                    fixed_plane,
+                    parameters,
+                    reference,
+                    max_iterations=max_iterations,
+                    learning_rate=learning_rate,
+                    convergence_window_size=convergence_window_size,
+                    convergence_minimum_value=convergence_minimum_value,
+                    update_sigma=update_sigma,
+                    total_sigma=total_sigma,
+                    radius=radius,
+                    metric_function=metric_function,
+                    callback=report if callback is not None else None,
+                    callback_interval=callback_interval,
+                    **(
+                        {
+                            "active_frames": torch.tensor(
+                                active_frames[first:last], device=device
+                            )
+                        }
+                        if active_frames is not None
+                        else {}
+                    ),
+                    **pyramid_options,
+                    **(
+                        {"metric_masks": metric_masks}
+                        if metric_masks is not None
+                        else {}
+                    ),
+                )
             )
             if device == "cuda":
                 torch.cuda.synchronize()
@@ -921,9 +1154,7 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
                     )
                 jacobians.append(
                     (
-                        compute_jacobian_determinant(forward, grid)
-                        .flatten(1)
-                        .amin(dim=1)
+                        min_jacobian
                         * torch.tensor(
                             np.linalg.det(matrices[first:last, :3, :3]), device=device
                         )

@@ -95,7 +95,23 @@ def validate_schedule(
 
 
 def _smooth_images(images, data, sigma):
-    """Apply a physical Gaussian, including covariance on sheared lattices."""
+    """Apply a physical Gaussian, including covariance on sheared lattices.
+
+    Parameters
+    ----------
+    images : torch.Tensor
+        Fitting images, shaped (batch, *spatial) with two or three spatial axes.
+    data : xarray.DataArray
+        VoxelData whose grid defines the images' physical lattice.
+    sigma : float
+        Isotropic Gaussian standard deviation, in mm.
+
+    Returns
+    -------
+    torch.Tensor
+        Smoothed images, shaped like `images`; returned unchanged when `sigma` is
+        zero. Singleton axes are not smoothed.
+    """
     if sigma == 0:
         return images
     dimensions = images.ndim - 1
@@ -211,8 +227,13 @@ def resize_halfway(
     """
     from voxreg.fields import sample_field_at
 
-    if source is destination:
-        return field
+    # A factor-1 level rebuilds the native lattice; resampling it only adds roundoff.
+    if source is destination or (
+        source.shape == destination.shape
+        and torch.equal(source.lattice, destination.lattice)
+        and torch.equal(source.basis, destination.basis)
+    ):
+        return field.float()
     # All pyramid grids select index zero, so origins cancel exactly, even at large origins.
     basis_map = source.basis.T @ destination.basis
     mapped = (

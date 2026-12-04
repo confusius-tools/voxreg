@@ -47,6 +47,7 @@ class _ProgressCounter:
     """
 
     def __init__(self, progress: Any, total: int) -> None:
+        """Start an empty count guarded by a lock."""
         self.progress = progress
         self.total = total
         self.completed = 0
@@ -351,7 +352,13 @@ def _run_registration_batch(
     if callback is not None:
 
         def report(update):
-            """Report task-time updates with global frame indices."""
+            """Report task-time updates with global frame indices.
+
+            Parameters
+            ----------
+            update : RegistrationUpdate
+                Update whose frame indices are local to this task.
+            """
             callback(replace(update, frame_indices=update.frame_indices + first))
 
         settings = replace(settings, callback=report)
@@ -359,7 +366,15 @@ def _run_registration_batch(
         reported = 0
 
         def report_progress(completed, count):
-            """Forward task-local completion increments to the shared counter."""
+            """Forward task-local completion increments to the shared counter.
+
+            Parameters
+            ----------
+            completed : int
+                Cumulative work units this task has finished.
+            count : int
+                Work units in this task; unused, since the counter owns the total.
+            """
             nonlocal reported
             progress.add(completed - reported)
             reported = completed
@@ -748,8 +763,9 @@ def register_lazy(
             options[key] = _eager_dependency(_select_frames(options[key], first, last))
         selected = moving.isel(time=slice(first, last))
         if implicit and first == 0 and last == 1:
-            # Reuse the fixed dependency instead of reading the reference twice.
-            selected = selected.copy(data=np.broadcast_to(np.uint8(0), selected.shape))
+            # Reuse the fixed dependency instead of reading the reference twice. A
+            # Dask placeholder is built in the worker; NumPy would pickle it dense.
+            selected = selected.copy(data=da.zeros(selected.shape, dtype=np.uint8))
         task = delayed(_run_registration_batch)(
             _eager_dependency(selected),
             fixed_dependency,
