@@ -107,18 +107,20 @@ class RegistrationUpdate:
     def get_images(self) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray]:
         """Copy the current trial images to the CPU.
 
-        Images are shaped `(batch, *spatial)` on the current fitting pyramid grid,
-        with fitting intensity conditioning. Linear stages show the trial
-        endpoint; SyN shows both trial halfway-space images. Computed only when
-        called, so callbacks that ignore images add no transfers.
+        Images lie on the current fitting pyramid grid, with fitting intensity
+        conditioning. Planar recordings drop the singleton `k` axis, so spatial
+        axes are `(J, I)` for a single slice and `(K, J, I)` otherwise. Linear
+        stages show the trial endpoint; SyN shows both trial halfway-space
+        images. Computed only when called, so callbacks that ignore images add no
+        transfers.
 
         Returns
         -------
-        fixed : numpy.ndarray
-            Fixed image for each frame.
-        moving : numpy.ndarray
-            Trial moving image for each frame.
-        valid : numpy.ndarray
+        fixed : (batch, [K,] J, I) numpy.ndarray
+            Float32 fixed image for each frame, warped to halfway space by SyN.
+        moving : (batch, [K,] J, I) numpy.ndarray
+            Float32 trial moving image for each frame.
+        valid : (batch, [K,] J, I) numpy.ndarray
             Boolean support mask shared by the two images.
         """
         return self._load_images()

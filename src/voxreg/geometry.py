@@ -40,7 +40,24 @@ def length_scale_to_mm(units: str) -> float:
 
 
 def _check_affine(affine: npt.ArrayLike) -> npt.NDArray[np.float64]:
-    """Check the finite, nonsingular 3D affine required by the rigid sampler."""
+    """Check the finite, nonsingular 3D affine required by the rigid sampler.
+
+    Parameters
+    ----------
+    affine : numpy.typing.ArrayLike
+        Candidate voxel-to-world matrix.
+
+    Returns
+    -------
+    (4, 4) numpy.ndarray
+        Read-only float64 copy of the affine.
+
+    Raises
+    ------
+    ValueError
+        If the affine is not finite and 4 x 4, has a non-homogeneous last row, or
+        has a singular linear part.
+    """
     matrix = np.array(affine, dtype=np.float64, copy=True)
     if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
         raise ValueError("voxel_to_world must be a finite (4, 4) affine.")

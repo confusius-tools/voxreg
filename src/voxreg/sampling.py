@@ -449,7 +449,22 @@ def build_rotations(vectors: torch.Tensor) -> torch.Tensor:
 def _build_model_physical_transform(
     parameters: torch.Tensor, grid: SpatialGrid
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Embed centered model parameters as world linear maps and center shifts."""
+    """Embed centered model parameters as world linear maps and center shifts.
+
+    Parameters
+    ----------
+    parameters : torch.Tensor
+        Centered model parameters, shaped (batch, n_parameters).
+    grid : SpatialGrid
+        Sampling geometry that selects the model and any in-plane basis.
+
+    Returns
+    -------
+    linear : torch.Tensor
+        World z/y/x linear maps about the pivot, shaped (batch, 3, 3).
+    translation : torch.Tensor
+        World z/y/x translations in mm, shaped (batch, 3).
+    """
     if grid.transform != "rigid":
         linear, translation = build_intrinsic_linear(parameters, grid)
         if grid.planar:
@@ -506,7 +521,27 @@ def build_physical_transform(
 
 
 def _compute_grid_coordinates(parameters, grid, dimensions, *, sampler_order=False):
-    """Build normalized moving queries for the native fixed sampling domain."""
+    """Build normalized moving queries for the native fixed sampling domain.
+
+    Parameters
+    ----------
+    parameters : torch.Tensor
+        Centered model parameters, shaped (batch, n_parameters).
+    grid : SpatialGrid
+        Fixed-domain sampling geometry.
+    dimensions : int
+        Number of spatial axes in the sampled images.
+    sampler_order : bool, default: False
+        Whether to return x/y/z components on the shared resident lattice, as
+        `grid_sample` expects, instead of z/y/x components on broadcast axes.
+
+    Returns
+    -------
+    mapped : torch.Tensor
+        Normalized moving positions, shaped (batch, *spatial, 3).
+    rotation : torch.Tensor
+        World linear maps of the pulls, shaped (batch, 3, 3).
+    """
     rotation, translation = build_physical_transform(parameters, grid)
     identity = torch.eye(3, device=parameters.device, dtype=parameters.dtype)
     linear = (
@@ -546,7 +581,29 @@ def _sample_grid(
     interpolation: Interpolation,
     displacement: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Sample independent grids, sharing cached CPU lattices and source storage."""
+    """Sample independent grids, sharing cached CPU lattices and source storage.
+
+    Parameters
+    ----------
+    images : torch.Tensor
+        Moving images, shaped (batch, *spatial) or broadcast from one image.
+    parameters : torch.Tensor
+        Centered model parameters, shaped (batch, n_parameters).
+    grid : SpatialGrid
+        Fixed-domain sampling geometry.
+    interpolation : {"linear", "nearest", "bspline"}
+        Image interpolation.
+    displacement : torch.Tensor, optional
+        Physical residual field applied before the parameterized pull. If not
+        provided, only the parameterized pull is sampled.
+
+    Returns
+    -------
+    sampled : torch.Tensor
+        Sampled intensities on the fixed domain, shaped (batch, *spatial).
+    valid : torch.Tensor
+        Boolean geometric support of each sample, shaped like `sampled`.
+    """
     cpu_volume = (
         images.device.type == "cpu"
         and not grid.planar
@@ -642,7 +699,22 @@ def sample_normalized_grid(
 
 
 def _compute_plane_coordinates(parameters, plane):
-    """Build planar queries as displacements from identity to limit cancellation."""
+    """Build planar queries as displacements from identity to limit cancellation.
+
+    Parameters
+    ----------
+    parameters : torch.Tensor
+        Centered in-plane model parameters, shaped (batch, n_parameters).
+    plane : Plane
+        Intrinsic single-slice geometry.
+
+    Returns
+    -------
+    grid : torch.Tensor
+        Normalized i/j sampling positions, shaped (batch, J, I, 2).
+    rotation : torch.Tensor
+        In-plane linear maps, shaped (batch, 2, 2).
+    """
     if plane.transform == "rigid":
         rotation = build_plane_rotations(parameters[:, 0])
         physical_translation = parameters[:, 1:]

@@ -383,6 +383,21 @@ def prepare_fitting_images(
         # Remove the background before local variance subtracts nearly equal moments.
         # MI uses the same native range to define its histogram bins.
         def normalize(values, axes):
+            """Map each image's native range to [0, 1].
+
+            Parameters
+            ----------
+            values : numpy.ndarray
+                Fitting intensities.
+            axes : tuple of int
+                Spatial axes reduced to each image's minimum and maximum.
+
+            Returns
+            -------
+            numpy.ndarray
+                Rescaled intensities; constant images map to zero. Ranges that
+                overflow are first divided by their largest magnitude.
+            """
             low = values.min(axis=axes, keepdims=True)
             high = values.max(axis=axes, keepdims=True)
             with np.errstate(over="ignore"):

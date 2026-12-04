@@ -103,6 +103,10 @@ by voxreg's automatic policy or `--batch-size`, then pinned across all phases an
 both backends. ANTsPy processes one frame at a time; this is disclosed, not called
 batch equivalence. Equal iteration budgets do not imply equivalent optimizers.
 
+Historical artifacts keep the API and settings they were produced with. Compare
+them with current runs only after accounting for later changes, such as the
+removal of dB fitting and the switch to per-image intensity conditioning.
+
 CUDA workers disable both cuDNN and matmul TF32 for both backends and record the
 flags. Public voxreg APIs do not change application-wide precision settings.
 

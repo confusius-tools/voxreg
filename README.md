@@ -78,10 +78,9 @@ moving→fixed pulls. Displacement fields use canonical VoxelData dimensions
 inverse fields keep the original moving grid,
 independent of the fixed-grid image and forward field. Spatial coordinates are
 local to leaf nodes; the root has no shared grid. Image variables are named
-`registered` and `valid`; map variables are named `transform`. Intensity metadata
-and dtype are retained. The former `RegistrationResult` and its attribute aliases
-are removed; use tree paths and test optional groups with `"forward" in result`.
-For a node's Dataset, use `result["diagnostics"].to_dataset()`.
+`registered` and `valid`; map variables are named `transform`. Test optional
+groups with `"forward" in result`, and use `result["diagnostics"].to_dataset()`
+for a node's Dataset.
 
 ## `voxreg.register`
 
@@ -117,10 +116,8 @@ result = voxreg.register(
 | `device`, `progress` | Device defaults to `"auto"` (CUDA when available, otherwise CPU); explicit `"cpu"`/`"cuda"` are supported. Progress defaults to `"auto"`, or use `False` to silence it. |
 | `return_transforms` | Opt into forward and inverse maps: linear matrices or SyN displacement fields. Dense fields can be much larger than the images. |
 
-The result contains **`registered`** intensities and a boolean **`valid`** support
-mask on the fixed grid, plus **`diagnostics`** with per-frame status and objective.
-Inputs are not modified; output retains the moving dtype and time labels.
-Use `valid` to exclude out-of-bounds padding from analysis.
+Inputs are not modified; outputs retain the moving dtype and time labels. Use
+`valid` to exclude out-of-bounds padding from analysis.
 
 The `syn_` options apply only to `transform="syn"`; nondefault values with linear
 models raise an error. In a pipeline containing SyN, shared `syn_` options apply
@@ -131,8 +128,7 @@ With `return_transforms=True`, `result["forward/transform"]` holds physical pull
 **`moving_world = matrix @ fixed_world`**, in **z/y/x, mm**, and
 `result["inverse/transform"]` the reverse pulls. Linear models return matrices
 and their inverses; SyN returns complete forward displacements on the fixed grid
-and inverse displacements on the moving grid. Without it, the `forward` and
-`inverse` groups are absent; test with `"forward" in result`.
+and inverse displacements on the moving grid.
 
 Pass original linear intensities when using `center_moments`; logarithms and other
 nonlinear preprocessing change its centroid weights. Noncoplanar slice pairs
@@ -173,9 +169,8 @@ is enabled or anatomically qualified; clipping may suppress genuine structures.
 ## Fitting intensity scaling
 
 Both scaling arguments default to `None`: no nonlinear transform, preserving
-signed values before numerical metric conditioning. The old shared
-`intensity_scaling` argument and strings `"none"`/`"db"` are removed. An omitted
-fixed transform does not inherit the moving transform.
+signed values before numerical metric conditioning. An omitted fixed transform
+does not inherit the moving transform.
 
 `"log1p"` computes `ln(1 + abs(x))`, preserving zeros without a floor or global
 reference. Its compression depends on the absolute intensity scale: values much
@@ -201,8 +196,7 @@ including pixels outside masks, and is computed independently for each frame.
 The implicit reference reuses the transformed first moving frame and its output
 is preserved exactly. Non-`None` fixed scaling without an explicit fixed image is
 an error. Stages transform originals afresh, never a previous stage's fitting
-image. Historical benchmark sources/artifacts retain their original API/settings;
-new comparisons must disclose the log1p and per-image-conditioning changes.
+image.
 
 ## Physical units
 
@@ -520,8 +514,9 @@ PyTorch can still use its own CPU threads within each fit.
 
 `callback` and progress callables run in tasks, with global frame indices;
 distributed callbacks execute on workers, not the client. They must be serializable.
-Progress callables receive cumulative counts within each process; retries and
-recomputation repeat notifications. Default `progress="auto"` shows one Rich frame bar for local Dask
+Progress callables count stage/frame units as in [staged
+registration](#staged-registration); retries and recomputation repeat
+notifications. Default `progress="auto"` shows one Rich frame bar for local Dask
 execution, with the same style as eager registration. It advances when complete
 source chunks finish, including all stages, and starts only after graph preparation.
 `progress=False`/`None` stays silent; a callable overrides the bar. Distributed
@@ -567,17 +562,8 @@ Complex IQ and distributed fitting of one spatial volume remain unsupported.
 ## Development and benchmarks
 
 ```bash
-uv run pytest
-uv run prek run --all-files
-
-# List configurations; see BENCHMARK.md before starting the full matrix.
-uv run --extra benchmarks python benchmarks/benchmark_register.py --list
-uv run --extra benchmarks python benchmarks/benchmark_resample.py --list
-
-# Linux disk-backed smoke case; no GiB-scale files by default.
-just benchmark-register artifacts/lazy-smoke --lazy --devices cpu --runs 1
-# Routine cold-input memory-scaling sweep (explicit file generation).
-just benchmark-register artifacts/lazy-sweep --lazy --size-gib 1 4 --devices cuda
+just test        # pytest
+just pre-commit  # ruff, ty, codespell and numpydoc validation
 ```
 
 - [Benchmark guide](BENCHMARK.md): registration/resampling runtime, accuracy and peak memory.

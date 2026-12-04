@@ -113,7 +113,22 @@ def check_field(field: torch.Tensor, grid: FieldGrid) -> None:
 def _sample_field(
     field: torch.Tensor, displacement: torch.Tensor, grid: FieldGrid
 ) -> torch.Tensor:
-    """Sample a field at physical displacements from its native voxel centers."""
+    """Sample a field at physical displacements from its native voxel centers.
+
+    Parameters
+    ----------
+    field : torch.Tensor
+        Component-first field to sample, shaped (batch, components, *grid.shape).
+    displacement : torch.Tensor
+        Physical mm offsets from each voxel center, with the same shape as `field`.
+    grid : FieldGrid
+        Lattice on which both tensors are defined.
+
+    Returns
+    -------
+    torch.Tensor
+        Field values at the displaced positions, shaped like `field`.
+    """
     offsets = map_displacement(
         grid.inverse_lattice[None], displacement, grid.voxel_axes
     )
@@ -258,7 +273,26 @@ def measure_norm(field: torch.Tensor, grid: FieldGrid) -> torch.Tensor:
 
 
 def _update_inverse(field, inverse, grid, damping):
-    """Apply one damped, clipped inverse update without host-side polling."""
+    """Apply one damped, clipped inverse update without host-side polling.
+
+    Parameters
+    ----------
+    field : torch.Tensor
+        Forward displacement being inverted, shaped (batch, components, *grid.shape).
+    inverse : torch.Tensor
+        Current inverse estimate, shaped like `field`.
+    grid : FieldGrid
+        Lattice on which both fields are defined.
+    damping : float
+        Step fraction applied to the composition residual.
+
+    Returns
+    -------
+    torch.Tensor
+        Updated inverse with zero boundaries. Each voxel steps by `damping` times
+        its composition residual, clipped to ``damping**2`` times the frame's
+        largest residual norm.
+    """
     residual = compose_fields(field, inverse, grid)
     norms = measure_norm(residual, grid)
     maximum = norms.flatten(1).amax(dim=1).reshape(-1, *([1] * len(grid.shape)))
@@ -430,7 +464,21 @@ def compute_jacobian_determinant(field: torch.Tensor, grid: FieldGrid) -> torch.
     if voxel_axes is not None:
         # Exact axis permutations/reversals need no packed physical-derivative tensor.
         def entry(component, physical_axis):
-            """Read one physical derivative through the exact axis permutation."""
+            """Read one physical derivative through the exact axis permutation.
+
+            Parameters
+            ----------
+            component : int
+                Displacement component being differentiated.
+            physical_axis : int
+                World axis of the derivative.
+
+            Returns
+            -------
+            torch.Tensor
+                Derivative of `component` along `physical_axis`, shaped
+                (batch, *grid.shape).
+            """
             voxel_axis = voxel_axes.index(physical_axis)
             return (
                 grid.inverse_lattice[voxel_axis, physical_axis]

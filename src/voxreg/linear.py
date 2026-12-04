@@ -181,7 +181,17 @@ def _optimize(
             full[name][rows] = value
 
     def load_full_images():
-        """Sample every frame of the batch at its current parameters."""
+        """Sample every frame of the batch at its current parameters.
+
+        Returns
+        -------
+        fixed : torch.Tensor
+            Fixed fitting image, broadcastable to `moved`.
+        moved : torch.Tensor
+            Moving fitting images at the current parameters, shaped (batch, *spatial).
+        valid : torch.Tensor
+            Boolean support, intersected with any ROIs, shaped like `moved`.
+        """
         with torch.no_grad():
             parameters = full["u"] * full_plane.parameter_scale
             moved, valid = sample_rigid(full_images, parameters, full_plane)
@@ -551,10 +561,32 @@ def run_linear(
             if callback is not None:
 
                 def report(clocks, objective, load_images, first=first, last=last):
-                    """Report owned CPU arrays with recording-wide frame indices."""
+                    """Report owned CPU arrays with recording-wide frame indices.
+
+                    Parameters
+                    ----------
+                    clocks : torch.Tensor
+                        Updates taken by each frame at the current level.
+                    objective : torch.Tensor
+                        Trial objective of each frame, NaN where unusable.
+                    load_images : callable
+                        Returns device fixed, moved and valid tensors on request.
+                    first, last : int
+                        Recording-wide frame range of the batch, bound at definition.
+                    """
 
                     def get_images():
-                        """Copy current-grid snapshots to the CPU on request."""
+                        """Copy current-grid snapshots to the CPU on request.
+
+                        Returns
+                        -------
+                        fixed : numpy.ndarray
+                            Fixed image repeated for each frame.
+                        moving : numpy.ndarray
+                            Trial moving image for each frame.
+                        valid : numpy.ndarray
+                            Boolean support of each frame.
+                        """
                         stationary, moved, valid = load_images()
                         return (
                             stationary.expand_as(moved).cpu().numpy().copy(),

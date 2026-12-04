@@ -79,7 +79,13 @@ class Stage:
                 object.__setattr__(self, name, tuple(value))
 
     def _overrides(self):
-        """Return only values explicitly supplied for this stage."""
+        """Return only values explicitly supplied for this stage.
+
+        Returns
+        -------
+        dict
+            Option names mapped to their non-default values, excluding the model.
+        """
         return {
             field.name: getattr(self, field.name)
             for field in fields(self)
@@ -234,7 +240,19 @@ def register_stages(
             def report(
                 completed, total, index=index, completed_before=completed_before
             ):
-                """Report monotonically increasing stage/frame work units."""
+                """Report monotonically increasing stage/frame work units.
+
+                Parameters
+                ----------
+                completed : int
+                    Frames this stage has finished so far.
+                total : int
+                    Frames in this stage; the reported total spans all stages.
+                index : int
+                    Zero-based stage position, bound at definition time.
+                completed_before : list of int
+                    One-element cell holding the previous `completed` value.
+                """
                 if progress is True:
                     advance(completed - completed_before[0])
                 elif callable(progress):

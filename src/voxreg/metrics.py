@@ -18,6 +18,22 @@ class Metric:
     sigma: float = 0.5
 
     def __call__(self, moving, fixed, valid):
+        """Evaluate the selected metric for each frame.
+
+        Parameters
+        ----------
+        moving : torch.Tensor
+            Sampled moving images, shaped (batch, *spatial).
+        fixed : torch.Tensor
+            Fixed image, broadcastable to `moving`.
+        valid : torch.Tensor
+            Boolean samples that contribute to the metric, shaped like `moving`.
+
+        Returns
+        -------
+        torch.Tensor
+            Per-frame loss, shaped (batch,); lower is better.
+        """
         if self.name == "ncc":
             return compute_global_ncc(moving, fixed, valid)
         return _mutual_information(moving, fixed, valid, self.bins, self.sigma)
@@ -61,6 +77,27 @@ def _mutual_information(moving, fixed, valid, bins=32, sigma=0.5, *, chunk_size=
     Histograms are accumulated in spatial chunks; checkpointing recomputes bin
     weights during backward instead of retaining an image-by-bins activation.
     Both images remain differentiable, including SyN's two halfway pulls.
+
+    Parameters
+    ----------
+    moving : torch.Tensor
+        Moving intensities in [0, 1], shaped (batch, *spatial).
+    fixed : torch.Tensor
+        Fixed intensities in [0, 1], broadcastable to `moving`.
+    valid : torch.Tensor
+        Boolean samples that contribute to the histogram, shaped like `moving`.
+    bins : int, default: 32
+        Number of histogram bins per image.
+    sigma : float, default: 0.5
+        Gaussian kernel standard deviation, in bin widths.
+    chunk_size : int, default: 4096
+        Upper bound on samples per histogram chunk; reduced further to bound the
+        bin-weight workspace for large batches.
+
+    Returns
+    -------
+    torch.Tensor
+        Negative mutual information per frame, in nats, shaped (batch,).
     """
     dtype = torch.float64 if moving.dtype == torch.float64 else torch.float32
     fixed = torch.broadcast_to(fixed, moving.shape)
@@ -71,6 +108,20 @@ def _mutual_information(moving, fixed, valid, bins=32, sigma=0.5, *, chunk_size=
     chunk_size = min(chunk_size, max(1, 2**20 // (len(x) * bins)))
 
     def histogram(a, b, weights):
+        """Accumulate one chunk's weighted joint histogram.
+
+        Parameters
+        ----------
+        a, b : torch.Tensor
+            Moving and fixed intensities in [0, 1], shaped (batch, samples).
+        weights : torch.Tensor
+            Per-sample weights, shaped (batch, samples).
+
+        Returns
+        -------
+        torch.Tensor
+            Unnormalized joint histogram, shaped (batch, bins, bins).
+        """
         # Subtracting the largest log weight gives stable, normalized kernels.
         a = torch.softmax(
             -0.5 * ((a[..., None] * (bins - 1) - centers) / sigma).square(), dim=-1
@@ -171,7 +222,21 @@ def compute_global_ncc(
 
 
 def _sum_neighborhoods(values, radius):
-    """Sum neighborhoods separably in metric precision."""
+    """Sum neighborhoods separably in metric precision.
+
+    Parameters
+    ----------
+    values : torch.Tensor
+        Values to sum, shaped (batch, channels, *spatial) with two or three
+        spatial axes.
+    radius : int
+        Half-width of the rectangular window, in voxels.
+
+    Returns
+    -------
+    torch.Tensor
+        Zero-padded window sums of width ``2 * radius + 1``, shaped like `values`.
+    """
     dimensions = values.ndim - 2
     for axis in range(dimensions):
         padding = [0] * (2 * dimensions)

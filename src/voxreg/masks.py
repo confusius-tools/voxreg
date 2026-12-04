@@ -103,9 +103,21 @@ def get_mask_source(
 
 
 class _MaskSampler:
-    """Cache origin-free domain coordinates for nearest physical mask sampling."""
+    """Cache origin-free domain coordinates for nearest physical mask sampling.
+
+    Parameters
+    ----------
+    source : _MaskSource
+        Resident ROI values and their native physical affine.
+    domain : xarray.DataArray
+        Grid on which the ROI is evaluated.
+    geometry : Plane or SpatialGrid, optional
+        Pull geometry for transformed sampling. If not provided, the ROI can
+        only be sampled at untransformed domain positions.
+    """
 
     def __init__(self, source, domain, geometry=None):
+        """Precompute domain offsets relative to the mask and pull pivot."""
         self.source, self.geometry = source, geometry
         self.planar = domain.sizes["k"] == 1 and (
             geometry is None or isinstance(geometry, Plane) or geometry.planar
@@ -259,8 +271,9 @@ class MetricMasks:
         Resident mask sources, each with its own native physical grid.
     domain : xarray.DataArray
         Native fixed or halfway image grid where the loss is evaluated.
-    geometry : Plane or SpatialGrid
-        Complete centered moving map and physical sampling geometry.
+    geometry : Plane or SpatialGrid, optional
+        Complete centered moving map and physical sampling geometry. If not
+        provided, ROIs are only sampled at untransformed domain positions.
     """
 
     def __init__(
@@ -270,6 +283,7 @@ class MetricMasks:
         domain: xr.DataArray,
         geometry: Plane | SpatialGrid | None,
     ) -> None:
+        """Build a sampler for each supplied ROI."""
         self.sources = (fixed, moving)
         self.fixed = None if fixed is None else _MaskSampler(fixed, domain, geometry)
         self.moving = None if moving is None else _MaskSampler(moving, domain, geometry)
