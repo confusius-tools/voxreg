@@ -82,7 +82,7 @@ class RegistrationUpdate:
     are owned copies; images are copied from the fitting device only when
     `get_images` is called.
 
-    Parameters
+    Attributes
     ----------
     frame_indices : (batch,) numpy.ndarray
         Recording-wide moving frame indices of the current batch.
