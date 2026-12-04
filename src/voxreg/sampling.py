@@ -28,6 +28,10 @@ SAMPLE_CENTER_TOLERANCE = 1e-5
 """Distance in native voxels allowed beyond the outermost sample centers."""
 
 
+NEAREST_TIE_TOLERANCE = 1e-9
+"""Voxel distance from a half-integer position treated as an exact nearest tie."""
+
+
 class _TensorOptions(TypedDict):
     """Type shared tensor construction options."""
 
@@ -544,6 +548,10 @@ def _sample_grid(
     )
     if interpolation == "bspline":
         return sample_cubic_normalized(images, sampler_grid, valid), valid
+    if interpolation == "nearest":
+        # Image-precision grid_sample resolves half-voxel ties by roundoff and device
+        # kernel; double voxel indices match `resample` and SyN tie-breaking.
+        return sample_displaced(images, sampler_grid, "nearest"), valid
     sampled = sample_normalized_grid(
         images, sampler_grid.to(images.dtype), interpolation, tile_cpu_volume=cpu_volume
     )
@@ -791,12 +799,19 @@ def sample_nearest(
     Returns
     -------
     torch.Tensor
-        Selected source values with the query shape. Half-integer positions
-        select the even index. Callers apply the geometric validity mask.
+        Selected source values with the query shape. Positions within
+        `NEAREST_TIE_TOLERANCE` voxels of a half-integer select the even index.
+        Callers apply the geometric validity mask.
     """
     index = torch.zeros_like(coordinates[0], dtype=torch.int64)
     for size, coordinate in zip(images.shape[1:], coordinates, strict=True):
-        index.mul_(size).add_(coordinate.clamp(0, size - 1).round().long())
+        coordinate = coordinate.clamp(0, size - 1)
+        lower = coordinate.floor()
+        # Affine roundoff otherwise breaks mathematically exact ties, e.g. on
+        # half-voxel-offset downsampled grids, to either side irregularly.
+        tie = ((coordinate - lower) - 0.5).abs() <= NEAREST_TIE_TOLERANCE
+        coordinate = torch.where(tie, lower + 0.5, coordinate)
+        index.mul_(size).add_(coordinate.round().long())
     return images.flatten(1).gather(1, index.flatten(1)).reshape(index.shape)
 
 
@@ -997,6 +1012,9 @@ def sample_rigid(
     valid = ((grid >= -1 - tolerance) & (grid <= 1 + tolerance)).all(dim=-1)
     if interpolation == "bspline":
         return sample_cubic_normalized(images, grid, valid), valid
+    if interpolation == "nearest":
+        # Match `resample` tie-breaking; see `_sample_grid`.
+        return sample_displaced(images, grid, "nearest"), valid
     sampled = F.grid_sample(
         images[:, None],
         grid.to(images.dtype),

@@ -169,7 +169,16 @@ def test_cached_cpu_volume_sampler_matches_untiled_geometry(
     if batch > 1:
         parameters[-1, 3] = 100  # Include unsupported points and border extension.
     parameters.requires_grad_()
-    inputs = (parameters, images) if image_grad else (parameters,)
+    # Nearest selection is piecewise constant in the parameters; only image
+    # gradients are defined.
+    inputs = (
+        (images,)
+        if interpolation == "nearest"
+        else (parameters, images)
+        if image_grad
+        else (parameters,)
+    )
+    differentiable = interpolation == "linear" or image_grad
     weights = torch.linspace(0.1, 1, fixed.size).reshape(fixed.shape)
     previous = torch.get_num_threads()
     try:
@@ -180,12 +189,20 @@ def test_cached_cpu_volume_sampler_matches_untiled_geometry(
             replace(geometry, resident_coordinates=None),
             interpolation=interpolation,
         )
-        expected_gradients = torch.autograd.grad((expected * weights).sum(), inputs)
+        expected_gradients = (
+            torch.autograd.grad((expected * weights).sum(), inputs)
+            if differentiable
+            else ()
+        )
         torch.set_num_threads(4)
         actual, valid = sample_rigid(
             images, parameters, geometry, interpolation=interpolation
         )
-        gradients = torch.autograd.grad((actual * weights).sum(), inputs)
+        gradients = (
+            torch.autograd.grad((actual * weights).sum(), inputs)
+            if differentiable
+            else ()
+        )
     finally:
         torch.set_num_threads(previous)
     torch.testing.assert_close(

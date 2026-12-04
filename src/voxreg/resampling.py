@@ -321,9 +321,9 @@ def resample(
         Spatial images/maps broadcast over time-dependent maps/images. When both
         have time labels they must match exactly. Anonymous per-frame matrices
         applied to a spatial image produce integer time labels.
-    interpolation : {"linear", "nearest", "bspline"}, default="linear"
-        Use nearest for categorical labels. Exact half-voxel positions select
-        the even source array index along that axis. Outside samples use each original
+    interpolation : {"linear", "nearest", "bspline"}, default: "linear"
+        Use nearest for categorical labels. Positions within 1e-9 voxels of a
+        half-voxel tie select the even source array index along that axis. Outside samples use each original
         moving frame's minimum and are marked invalid. bspline uses prefiltered
         cubic B-splines with whole-sample mirror boundaries in 2D and 3D. Its
         coefficients and queries use float64 on the selected device. Floating

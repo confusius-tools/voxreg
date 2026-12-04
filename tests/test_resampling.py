@@ -43,6 +43,50 @@ def test_exported_forward_matches_registration(
 
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine", "syn"])
 @pytest.mark.parametrize("planar", [True, False])
+def test_nearest_ties_on_half_voxel_offset_grid(device, model, planar):
+    """Registration and replay select even labels at every downsampling tie."""
+    rng = np.random.default_rng(3)
+    shape = (1 if planar else 6, 6, 24)
+    labels = rng.integers(0, 50, shape).astype(np.int32)
+    moving_affine = np.diag([1.0, 1.0, 0.3, 1.0])
+    moving_affine[2, 3] = 0.1
+    fixed_affine = np.diag([1.0, 1.0, 0.6, 1.0])
+    fixed_affine[2, 3] = 0.25
+    moving = create_voxeldata(
+        labels, dims=("k", "j", "i"), voxel_to_world=moving_affine
+    )
+    fixed = create_voxeldata(
+        rng.random((shape[0], shape[1], shape[2] // 2 - 1)),
+        dims=("k", "j", "i"),
+        voxel_to_world=fixed_affine,
+    )
+    fitted = register(
+        moving,
+        fixed,
+        transform=model,
+        max_iterations=1,
+        learning_rate=1e-300,
+        resample_interpolation="nearest",
+        return_transforms=True,
+        device=device,
+        progress=False,
+    )
+    # Fixed sample i lies exactly halfway between moving samples 2i and 2i + 1.
+    expected = labels[..., 0 : 2 * fixed.sizes["i"] : 2]
+    registered = fitted["images"].to_dataset()["registered"]
+    np.testing.assert_array_equal(registered, expected)
+    replayed, _ = resample(
+        moving,
+        fixed,
+        fitted["forward"].to_dataset()["transform"],
+        interpolation="nearest",
+        device=device,
+    )
+    np.testing.assert_array_equal(replayed, expected)
+
+
+@pytest.mark.parametrize("model", ["translation", "rigid", "affine", "syn"])
+@pytest.mark.parametrize("planar", [True, False])
 def test_exported_inverse_replays_known_pull(
     linear_pair_factory, device, model, planar
 ):
@@ -302,7 +346,7 @@ def test_dense_translation_matches_matrix(device, planar, interpolation):
 @pytest.mark.parametrize("width", [7, 10, 18])
 @pytest.mark.parametrize("dense", [False, True])
 def test_nearest_labels_at_and_beside_half_voxels(width, dense, device):
-    """Select the even voxel at each tie and the closer voxel one float away."""
+    """Select the even voxel at each tie and the closer voxel just beside it."""
     labels = create_voxeldata(
         np.arange(2 * 3 * width, dtype=np.uint16).reshape(2, 3, width),
         dims=("k", "j", "i"),
@@ -311,10 +355,13 @@ def test_nearest_labels_at_and_beside_half_voxels(width, dense, device):
     reference = labels.isel(i=slice(0, 1))
     left = np.arange(width - 1)
     ties = left + 0.5
+    # One float from a tie is still a tie; 1e-6 voxels is decisively beside it.
     positions = np.concatenate(
-        (np.nextafter(ties, -np.inf), ties, np.nextafter(ties, np.inf))
+        (ties - 1e-6, np.nextafter(ties, -np.inf), ties, np.nextafter(ties, np.inf))
     )
-    expected = np.concatenate((left, left + left % 2, left + 1))
+    positions = np.concatenate((positions, ties + 1e-6))
+    even = left + left % 2
+    expected = np.concatenate((left, even, even, even, left + 1))
     transforms = np.repeat(np.eye(4)[None], len(positions), axis=0)
     transforms[:, 2, 3] = positions
     if dense:
