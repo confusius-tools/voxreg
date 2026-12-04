@@ -2930,7 +2930,7 @@ wheels = [
 
 [[package]]
 name = "voxeldata"
-version = "0.0.7"
+version = "0.0.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (platform_machine == 'x86_64' and sys_platform == 'darwin')" },
@@ -2938,9 +2938,9 @@ dependencies = [
     { name = "pandas" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4a/3e/a33081c64ac3bca71f6794cecf5d32ef01f74ee727934491955abc2f7461/voxeldata-0.0.7.tar.gz", hash = "sha256:063c9c211c47356a154d820b79099225d0c84cebca37563ba5371f9411444017", size = 63319, upload-time = "2026-11-25T20:22:31.663Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ed/1e/43f59415ee59202f184c5a466428cb973c193234f307e782e3cabe0288d6/voxeldata-0.0.11.tar.gz", hash = "sha256:8abdca0581669b1dffceda9c54a27231a343ae7863f9db1b75eb457044f1f86e", size = 68535, upload-time = "2026-12-02T18:36:49.005Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7c/14/ca685faf9afb9eea36b23e6adb1e0948ae56447b3382a0feceeb6553201b/voxeldata-0.0.7-py3-none-any.whl", hash = "sha256:993c9bf5ded92ea7ca1f78bd03d20778b3ba05191045c4748bc5ac3da7571897", size = 71053, upload-time = "2026-11-25T20:22:30.768Z" },
+    { url = "https://files.pythonhosted.org/packages/97/38/90529152dfcf73b7c1932e7573f59ee277b25712e500a2d2dbe1f318cfd8/voxeldata-0.0.11-py3-none-any.whl", hash = "sha256:0a5fcee1da52b20a9217dc71ec81e15fcedb73594a85d14231d7bf458bd3ff6e", size = 76284, upload-time = "2026-12-02T18:36:48.062Z" },
 ]
 
 [package.optional-dependencies]
@@ -3007,7 +3007,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.16.3" },
     { name = "scipy", marker = "extra == 'examples'", specifier = ">=1.16.3" },
     { name = "torch", specifier = ">=2.14.1" },
-    { name = "voxeldata", extras = ["io"], specifier = ">=0.0.7" },
+    { name = "voxeldata", extras = ["io"], specifier = ">=0.0.11" },
     { name = "xarray", specifier = ">=2026.9.0" },
 ]
 provides-extras = ["benchmarks", "examples"]
