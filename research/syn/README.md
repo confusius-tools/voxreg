@@ -46,7 +46,8 @@ References inspected (not runtime delegates):
 - FireANTs `f8a9cc259ab9113fc43bd99797000fa8fc34eb59`:
   `fireants/registration/syn.py` and `registration/deformation/compositive.py`.
   Its batched halfway structure informs execution, not copied optimizer code.
-  FireANTs has a restrictive license; no source is transplanted or vendored.
+  FireANTs was under its restrictive "FireANTs License 1.0" until it switched to
+  Apache-2.0 in `f8a9cc2` (2026-09-13). No source is transplanted or vendored.
 
 Matching library optimizer trajectories is not an acceptance requirement. The
 Gaussian kernels, update rules, inverse solvers and best-state policies differ.
