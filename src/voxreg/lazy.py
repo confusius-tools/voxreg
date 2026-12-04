@@ -31,6 +31,64 @@ _LOCAL_EXECUTION_LOCK = threading.Lock()
 """Conservative one-fitting-task-at-a-time limit for local threaded execution."""
 
 
+class _ProgressCounter:
+    """Accumulate task-local frame completions for a user progress callable.
+
+    Tasks finish in any order, so each reports only its newly completed work units
+    and the shared count stays monotonic. Pickled copies, e.g. on distributed
+    workers, count independently within each process.
+
+    Parameters
+    ----------
+    progress : callable
+        User callable accepting ``(completed, total)``.
+    total : int
+        Number of stage/frame work units in the whole graph.
+    """
+
+    def __init__(self, progress: Any, total: int) -> None:
+        self.progress = progress
+        self.total = total
+        self.completed = 0
+        self.lock = threading.Lock()
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Drop the process-local lock before pickling.
+
+        Returns
+        -------
+        dict
+            Picklable counter state.
+        """
+        state = self.__dict__.copy()
+        del state["lock"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore pickled state with a new process-local lock.
+
+        Parameters
+        ----------
+        state : dict
+            Counter state from `__getstate__`.
+        """
+        self.__dict__.update(state)
+        self.lock = threading.Lock()
+
+    def add(self, count: int) -> None:
+        """Report newly completed work units.
+
+        Parameters
+        ----------
+        count : int
+            Work units completed since this task's previous report.
+        """
+        with self.lock:
+            self.completed += count
+            # Report under the lock so concurrent tasks cannot reorder counts.
+            self.progress(self.completed, self.total)
+
+
 def has_lazy_data(*values: Any) -> bool:
     """Detect Dask spatial data without coercing arrays.
 
@@ -262,7 +320,6 @@ def _run_registration_batch(
     specification: Any,
     options: dict[str, Any],
     first: int,
-    total: int,
     implicit: bool,
 ) -> xr.DataTree:
     """Fit one bounded eager batch at execution time.
@@ -275,8 +332,8 @@ def _run_registration_batch(
         Complete transform pipeline.
     options : dict
         Selected shared settings.
-    first, total : int
-        Global frame offset and recording length for callbacks.
+    first : int
+        Global frame offset for callbacks.
     implicit : bool
         Whether the global first frame is the reference.
 
@@ -298,19 +355,14 @@ def _run_registration_batch(
             callback(replace(update, frame_indices=update.frame_indices + first))
 
         settings = replace(settings, callback=report)
-    if callable(progress):
+    if isinstance(progress, _ProgressCounter):
+        reported = 0
 
         def report_progress(completed, count):
-            """Report task-local completion with a global completed-frame offset."""
-            local = len(moving.time)
-            stage_count = (
-                len(specification) if isinstance(specification, (tuple, list)) else 1
-            )
-            stage_index = max(0, completed - 1) // local
-            progress(
-                stage_index * total + first + completed - stage_index * local,
-                total * stage_count,
-            )
+            """Forward task-local completion increments to the shared counter."""
+            nonlocal reported
+            progress.add(completed - reported)
+            reported = completed
 
         settings = replace(settings, progress=report_progress)
     else:
@@ -683,6 +735,11 @@ def register_lazy(
     )
     if show_progress:
         enable_lazy_progress()
+    if callable(settings.progress):
+        stage_count = len(stages)
+        shared["progress"] = _ProgressCounter(
+            settings.progress, moving.sizes["time"] * stage_count
+        )
     progress_id = uuid4().hex
     tasks = []
     for first, last in ranges:
@@ -699,7 +756,6 @@ def register_lazy(
             specification,
             options,
             first,
-            moving.sizes["time"],
             implicit,
             dask_key_name=(
                 f"voxregframes_{progress_id}_{first}_{last}_end"

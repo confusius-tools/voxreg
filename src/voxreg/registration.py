@@ -310,8 +310,10 @@ def register(
         total equal to frame count times stage count, including skipped frames.
         Local lazy graphs show one bar as complete source chunks finish, counting
         each fitted frame once across the full pipeline. The display starts at
-        scheduling, after graph preparation. Distributed clients use Dask's own
-        progress tools; callable reports continue to execute on workers.
+        scheduling, after graph preparation. Lazy callables receive cumulative,
+        nondecreasing counts as chunks finish in any order. Distributed clients
+        use Dask's own progress tools; callable reports execute on workers and
+        count only the work finished within each worker process.
     callback : callable, optional
         Live optimizer reporting, independent of frame progress. Receives a
         `RegistrationUpdate` for each chunk with owned NumPy arrays

@@ -569,13 +569,17 @@ def test_incremental_storage_releases_fitted_source_volumes(
                 assert sum(ref() is not None for ref in sources.values()) <= workers + 2
         return values
 
-    def on_fit(done, _total):
+    def on_fit(update):
         with lock:
-            assert done - 1 not in finished
-            finished.add(done - 1)
+            finished.update(update.frame_indices.tolist())
             # Threads may prefetch inputs while a fit waits for the reference.
             # Count only frames that have already reached their fitting callback.
             assert sum(sources[i]() is not None for i in finished) <= 2 * workers + 1
+
+    counts = []
+
+    def on_progress(done, total):
+        counts.append(done)
 
     source = da.concatenate(
         [
@@ -586,12 +590,20 @@ def test_incremental_storage_releases_fitted_source_volumes(
         ]
     )
     recording = base.expand_dims(time=np.arange(frames)).copy(data=source)
-    result = register(recording, max_iterations=1, progress=on_fit, device="cpu")
+    result = register(
+        recording,
+        max_iterations=1,
+        callback=on_fit,
+        progress=on_progress,
+        device="cpu",
+    )
     assert not sources
     save(result, tmp_path / "stream.zarr", compute=False, zarr_format=2).compute(
         scheduler=scheduler, num_workers=workers
     )
-    assert sources.keys() == finished == set(range(frames))
+    # The reference frame is never optimized, so it reaches no callback.
+    assert sources.keys() == finished | {0} == set(range(frames))
+    assert counts == sorted(counts) and counts[-1] == frames
     assert all(ref() is None for ref in sources.values())
     stored = load_array(tmp_path / "stream.zarr", group="images", variable="registered")
     assert_array_equal(stored.isel(time=0), base)

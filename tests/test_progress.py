@@ -142,6 +142,31 @@ def test_batch_progress_is_silent_and_preserves_results(
     assert not rich_bars
 
 
+@pytest.mark.parametrize("scheduler", ["synchronous", "threads"])
+@pytest.mark.parametrize("transform", ["rigid", ("rigid", "affine")])
+def test_lazy_progress_callable_counts_are_cumulative(
+    recording_factory, rich_bars, scheduler, transform
+):
+    """Lazy chunks finishing in any order still report cumulative work units."""
+    data, _, _ = recording_factory()
+    data = xr.concat([data, data], dim="time").assign_coords(time=np.arange(6.0))
+    updates = []
+    result = register(
+        data.chunk(time=2),
+        transform=transform,
+        max_iterations=2,
+        device="cpu",
+        progress=lambda completed, total: updates.append((completed, total)),
+    )
+    result.compute(scheduler=scheduler)
+    units = len(data) * (len(transform) if isinstance(transform, tuple) else 1)
+    completed = [count for count, _ in updates]
+    assert completed == sorted(completed)
+    assert completed[-1] == units
+    assert {total for _, total in updates} == {units}
+    assert not rich_bars
+
+
 def test_progress_counts_reference_and_failed_frames(recording_factory, rich_bars):
     data, _, _ = recording_factory()
     data = data.copy(deep=True)
