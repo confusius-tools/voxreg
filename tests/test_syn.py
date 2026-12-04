@@ -7,6 +7,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
 from scipy.ndimage import map_coordinates
+from voxeldata import create_voxeldata
 
 from voxreg import position_to_world, register
 from voxreg.metrics import compute_local_ncc
@@ -804,3 +805,78 @@ def test_syn_chunked_field_exports_match_single_chunk(
     )
     assert np.abs(affine_only).max() > 0.01
     assert np.abs(residual).max() > 1e-4
+
+
+@pytest.mark.parametrize(
+    "shape, shrink_factors",
+    [((2, 12, 12), (1,)), ((5, 12, 12), (4, 1)), ((12, 2, 12), (1,))],
+)
+def test_syn_rejects_axes_with_two_samples(shape, shrink_factors):
+    """Pinned field boundaries would leave every two-sample axis undeformed."""
+    rng = np.random.default_rng(0)
+    image = create_voxeldata(
+        rng.random(shape, dtype=np.float32),
+        dims=("k", "j", "i"),
+        voxel_to_world=np.eye(4),
+    )
+    with pytest.raises(ValueError, match="two at shrink factor"):
+        register(
+            image,
+            image,
+            transform="syn",
+            shrink_factors=shrink_factors,
+            smoothing_sigmas=(0.0,) * len(shrink_factors),
+            device="cpu",
+            progress=False,
+        )
+
+
+@pytest.mark.parametrize("planar", [True, False])
+def test_syn_inverse_export_round_trips_through_forward(nonlinear_pair_factory, planar):
+    """Moving points pulled by the inverse and then the forward map return home."""
+    fixed, moving, *_ = nonlinear_pair_factory(planar)
+    # Distinct moving shape and origin separate the two export lattices.
+    moving = moving.isel(j=slice(2, -1), i=slice(1, -3))
+    af, am = position_to_world(fixed), position_to_world(moving)
+    center = af @ np.r_[(np.array(fixed.shape) - 1) / 2, 1]
+    basis = np.linalg.qr(af[:3, 1:3])[0]
+    cos, sin = np.cos(0.12), np.sin(0.12)
+    intrinsic = np.array([[cos, -sin], [sin, cos]]) * [[1.06], [0.95]]
+    seed = np.eye(4)
+    seed[:3, :3] = np.eye(3) + basis @ (intrinsic - np.eye(2)) @ basis.T
+    seed[:3, 3] = center[:3] - seed[:3, :3] @ center[:3] + basis @ [0.4, -0.3]
+    fitted = register(
+        moving,
+        fixed,
+        transform="syn",
+        device="cpu",
+        max_iterations=40,
+        initial_transform=seed,
+        return_transforms=True,
+        progress=False,
+    )
+    forward, inverse = (
+        fitted[name].to_dataset()["transform"].transpose("world_component", ...).values
+        for name in ("forward", "inverse")
+    )
+    points = np.moveaxis(np.indices(moving.shape), 0, -1) @ am[:3, :3].T + am[:3, 3]
+    pulled = points + np.moveaxis(inverse, 0, -1)
+    seed_inverse = np.linalg.inv(seed)
+    residual = pulled - (points @ seed_inverse[:3, :3].T + seed_inverse[:3, 3])
+    # A meaningful nonlinear residual makes the round trip sensitive to direction.
+    assert np.abs(residual).max() > 0.2
+    voxels = (pulled - af[:3, 3]) @ np.linalg.inv(af[:3, :3]).T
+    upper = np.array(fixed.shape) - 1
+    inside = np.all((voxels[..., 1:] >= 0) & (voxels[..., 1:] <= upper[1:]), axis=-1)
+    if planar:
+        inside &= np.abs(voxels[..., 0]) < 1e-6
+        coordinates, components = voxels[inside][:, 1:].T, forward[:, 0]
+    else:
+        inside &= (voxels[..., 0] >= 0) & (voxels[..., 0] <= upper[0])
+        coordinates, components = voxels[inside].T, forward
+    assert inside.mean() > 0.9
+    returned = pulled[inside] + np.stack(
+        [map_coordinates(component, coordinates, order=1) for component in components],
+        axis=-1,
+    )
+    assert_allclose(returned, points[inside], rtol=0, atol=0.05)

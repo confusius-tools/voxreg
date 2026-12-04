@@ -361,7 +361,9 @@ def register(
     TypeError
         If intensities, progress or return_transforms have unsupported types.
     ValueError
-        If geometry, input values or numerical options are unsupported.
+        If geometry, input values or numerical options are unsupported, including
+        SyN on a fixed grid with exactly two samples along an axis at any
+        pyramid level.
 
     Notes
     -----
@@ -772,6 +774,23 @@ def run_stage(
     ):
         raise ValueError("align_planes is only defined for two k=1 slices.")
     validate_initial_transform_metadata(initial_transform, moving)
+    if transform == "syn":
+        for factor in factors:
+            # SyN pins both halfway fields at the first and last sample of each
+            # axis, so an axis with two samples at any level cannot deform.
+            thin = [
+                dim
+                for dim in VOXEL_DIMS
+                if 1 < fixed.sizes[dim]
+                and len(range(0, fixed.sizes[dim], min(factor, fixed.sizes[dim] - 1)))
+                < 3
+            ]
+            if thin:
+                raise ValueError(
+                    f"SyN needs one or at least three fixed samples along each axis at "
+                    f"every pyramid level; axes {thin} have two at shrink factor "
+                    f"{factor}. Use smaller shrink_factors or a linear transform."
+                )
     if validate_only:
         return None
     if batch_size is None:
