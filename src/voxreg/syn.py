@@ -517,42 +517,110 @@ def _build_world_field(residual, grid, matrices, data):
     return disp + world + offset.reshape(len(residual), 3, *([1] * len(grid.shape)))
 
 
-def _build_inverse_world_field(residual, grid, matrices, fixed, moving):
-    """Build the complete inverse on the moving grid, including the inverse seed."""
+_INVERSE_EXPORT_CHUNK_BYTES = 256 * 2**20
+"""Target device working set of one inverse-export chunk, in bytes.
+
+Export time on a 576 x 305 x 444 grid was flat from 32 to 256 MiB and slower
+above; 256 MiB keeps typical exports in one chunk. See
+`research/syn/INVERSE-EXPORT-20261204.md`.
+"""
+
+_INVERSE_EXPORT_BYTES_PER_POINT = 240
+"""Peak CUDA bytes per output voxel and frame; about 225 were measured."""
+
+
+def _build_inverse_world_field(residual, grid, matrices, fixed, moving, out=None):
+    """Build the complete inverse on the moving grid, including the inverse seed.
+
+    Moving voxels are evaluated in flat C-order chunks whose device temporaries
+    stay near `_INVERSE_EXPORT_CHUNK_BYTES`; each finished chunk is copied into
+    the host output before the next one starts. A small export is one chunk.
+
+    Parameters
+    ----------
+    residual : torch.Tensor
+        Float64 millimetre inverse residual on the fixed field lattice, shaped
+        (batch, components, *grid.shape).
+    grid : FieldGrid
+        Resident fixed field lattice.
+    matrices : numpy.ndarray
+        (batch, 4, 4) fixed-world to moving-world affine seeds.
+    fixed : xarray.DataArray
+        Fixed VoxelData defining the residual's world geometry.
+    moving : xarray.DataArray
+        Moving VoxelData defining the output lattice.
+    out : numpy.ndarray, optional
+        C-contiguous float64 host destination shaped (batch, 3, *moving_shape),
+        where a plane omits `k`. If not provided, a new array is allocated.
+
+    Returns
+    -------
+    (batch, 3, *moving_shape) numpy.ndarray
+        Complete moving-world to fixed-world z/y/x displacements in millimetres.
+
+    Raises
+    ------
+    ValueError
+        If `out` has the wrong shape, dtype or memory layout.
+    """
+    device = residual.device
+    batch = len(residual)
     af, am = position_to_world(fixed), position_to_world(moving)
     inv = np.linalg.inv(matrices)
     planar = len(grid.shape) == 2
     shape = tuple(moving.sizes[d] for d in (("j", "i") if planar else ("k", "j", "i")))
-    axes = torch.meshgrid(
-        *(torch.arange(n, device=residual.device, dtype=torch.float64) for n in shape),
-        indexing="ij",
+    if out is None:
+        out = np.empty((batch, 3, *shape))
+    elif (
+        out.shape != (batch, 3, *shape)
+        or out.dtype != np.float64
+        or not out.flags.c_contiguous
+    ):
+        raise ValueError(
+            "Inverse export output must be a C-contiguous float64 array shaped "
+            f"{(batch, 3, *shape)}."
+        )
+    destination = torch.from_numpy(out).view(batch, 3, -1)
+    lattice = torch.tensor(am[:3, 1 if planar else 0 : 3], device=device)
+    linear = torch.tensor(inv[:, :3, :3], device=device)
+    origin = torch.tensor(
+        np.einsum("bij,j->bi", inv[:, :3, :3], am[:3, 3]) + inv[:, :3, 3] - af[:3, 3],
+        device=device,
     )
-    indices = torch.stack(axes, dim=-1)
-    lattice = torch.tensor(am[:3, 1 if planar else 0 : 3], device=residual.device)
-    local = indices @ lattice.T
-    linear = torch.tensor(inv[:, :3, :3], device=residual.device)
-    origin = (
-        np.einsum("bij,j->bi", inv[:, :3, :3], am[:3, 3]) + inv[:, :3, 3] - af[:3, 3]
-    )
-    query = torch.einsum("bij,...j->b...i", linear, local) + torch.tensor(
-        origin, device=residual.device
-    ).reshape(len(residual), *([1] * len(shape)), 3)
     voxel_map = torch.tensor(
-        np.linalg.inv(af[:3, :3])[1 if planar else 0 : 3], device=residual.device
+        np.linalg.inv(af[:3, :3])[1 if planar else 0 : 3], device=device
     )
-    sampled = sample_field_at(residual, query @ voxel_map.T, grid)
-    offset = (
-        np.einsum("bij,j->bi", inv[:, :3, :3] - np.eye(3), am[:3, 3]) + inv[:, :3, 3]
+    offset = torch.tensor(
+        np.einsum("bij,j->bi", inv[:, :3, :3] - np.eye(3), am[:3, 3]) + inv[:, :3, 3],
+        device=device,
     )
-    return (
-        torch.einsum(
-            "bij,...j->bi...", linear - torch.eye(3, device=residual.device), local
+    shear = linear - torch.eye(3, dtype=torch.float64, device=device)
+    strides = torch.tensor(
+        [int(np.prod(shape[axis + 1 :])) for axis in range(len(shape))], device=device
+    )
+    sizes = torch.tensor(shape, device=device)
+    count = int(np.prod(shape))
+    step = max(
+        1,
+        _INVERSE_EXPORT_CHUNK_BYTES // (_INVERSE_EXPORT_BYTES_PER_POINT * batch),
+    )
+    # grid_sample needs a spatial query layout; a flat chunk is a degenerate one.
+    layout = (batch, *([1] * (len(shape) - 1)))
+    for start in range(0, count, step):
+        stop = min(start + step, count)
+        flat = torch.arange(start, stop, device=device)
+        indices = (flat[:, None] // strides % sizes).double()
+        local = indices @ lattice.T
+        query = torch.einsum("bij,nj->bni", linear, local) + origin[:, None]
+        mapped = (query @ voxel_map.T).reshape(*layout, stop - start, len(shape))
+        sampled = sample_field_at(residual, mapped, grid).flatten(2)
+        values = (
+            torch.einsum("bij,nj->bin", shear, local)
+            + torch.einsum("ic,bcn->bin", grid.basis, sampled)
+            + offset[:, :, None]
         )
-        + torch.einsum("ic,bc...->bi...", grid.basis, sampled)
-        + torch.tensor(offset, device=residual.device).reshape(
-            len(residual), 3, *([1] * len(shape))
-        )
-    )
+        destination[:, :, start:stop].copy_(values)
+    return out
 
 
 def _build_labeled_field(values, template, convention):
@@ -639,7 +707,11 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
     matrices = build_world_matrices(initial, plane)
     if np.any(np.linalg.det(matrices[:, :3, :3]) <= 0):
         raise ValueError("SyN affine seeds must preserve orientation.")
-    outputs, masks, forwards, inverses = [], [], [], []
+    outputs, masks, forwards = [], [], []
+    # Batches write finished inverse chunks here, avoiding a host concatenation.
+    inverse_values = (
+        np.empty((len(raw), 3, *raw.shape[1:])) if return_transforms else None
+    )
     clocks, statuses, objectives = [], [], []
     inverse_errors, jacobians, nccs = [], [], []
     level_records = []
@@ -765,12 +837,14 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
                         .cpu()
                         .numpy()
                     )
-                    inverses.append(
-                        _build_inverse_world_field(
-                            inverse, grid, matrices[first:last], fixed, moving
-                        )
-                        .cpu()
-                        .numpy()
+                    assert inverse_values is not None
+                    _build_inverse_world_field(
+                        inverse,
+                        grid,
+                        matrices[first:last],
+                        fixed,
+                        moving,
+                        out=inverse_values[first:last],
                     )
                 jacobians.append(
                     (
@@ -805,7 +879,8 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
     values, validity = np.concatenate(outputs), np.concatenate(masks)
     transforms = inverse_transforms = None
     if return_transforms:
-        forward, inverse = np.concatenate(forwards), np.concatenate(inverses)
+        assert inverse_values is not None
+        forward, inverse = np.concatenate(forwards), inverse_values
         if planar:
             forward, inverse = forward[:, :, None], inverse[:, :, None]
         transforms = _build_labeled_field(

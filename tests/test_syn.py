@@ -742,3 +742,64 @@ def test_local_ncc_against_explicit_neighborhoods(device, shape, dtype):
     assert_allclose(
         actual.cpu(), expected, rtol=0, atol=2e-6 if dtype == torch.float32 else 1e-13
     )
+
+
+@pytest.mark.parametrize("planar", [True, False])
+def test_syn_chunked_inverse_export_matches_single_chunk(
+    nonlinear_pair_factory, monkeypatch, device, planar
+):
+    from voxreg import syn
+
+    fixed, moving, *_ = nonlinear_pair_factory(planar)
+    # Two frames with different seeds exercise batched chunks and affine terms.
+    recording = xr.concat(
+        [moving, moving * 1.01], dim="time", coords="minimal"
+    ).assign_coords(time=[0.0, 1.0])
+    center = position_to_world(fixed) @ np.r_[(np.array(fixed.shape) - 1) / 2, 1]
+    # In-plane seeds keep plane inputs valid; volumes accept them unchanged.
+    basis = np.linalg.qr(position_to_world(fixed)[:3, 1:3])[0]
+    seeds = np.repeat(np.eye(4)[None], 2, axis=0)
+    for frame, angle in enumerate((0.03, -0.02)):
+        cos, sin = np.cos(angle), np.sin(angle)
+        intrinsic = np.array([[cos, -sin], [sin, cos]]) * [[1.02], [0.98]]
+        linear = np.eye(3) + basis @ (intrinsic - np.eye(2)) @ basis.T
+        seeds[frame, :3, :3] = linear
+        seeds[frame, :3, 3] = center[:3] - linear @ center[:3] + basis @ [0.03, -0.02]
+    options: RegistrationOptions = {
+        "transform": "syn",
+        "device": device,
+        "max_iterations": 3,
+        "batch_size": 2,
+        "initial_transform": seeds,
+        "return_transforms": True,
+        "progress": False,
+    }
+    single = register(recording, fixed, **options)
+    # A one-byte target forces one-voxel chunks through every export step.
+    monkeypatch.setattr(syn, "_INVERSE_EXPORT_CHUNK_BYTES", 1)
+    chunked = register(recording, fixed, **options)
+    expected = single["inverse"].to_dataset()["transform"]
+    actual = chunked["inverse"].to_dataset()["transform"]
+    assert actual.dtype == np.float64
+    assert actual.dims == expected.dims
+    assert_allclose(actual.values, expected.values, rtol=0, atol=1e-12)
+    # The export carries both the affine seed and a fitted residual.
+    world = (
+        np.moveaxis(np.indices(moving.shape), 0, -1)
+        @ position_to_world(moving)[:3, :3].T
+        + position_to_world(moving)[:3, 3]
+    )
+    affine_only = np.stack(
+        [
+            world @ (np.linalg.inv(s)[:3, :3] - np.eye(3)).T + np.linalg.inv(s)[:3, 3]
+            for s in seeds
+        ]
+    )
+    residual = (
+        actual.transpose("time", ..., "world_component").values.reshape(
+            affine_only.shape
+        )
+        - affine_only
+    )
+    assert np.abs(affine_only).max() > 0.01
+    assert np.abs(residual).max() > 1e-4

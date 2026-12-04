@@ -1,0 +1,67 @@
+{
+ "device": "NVIDIA GeForce RTX 5070",
+ "torch": "2.14.1+cu130",
+ "chunk_target_bytes": 268435456,
+ "bytes_per_point_constant": 200,
+ "warmups": 2,
+ "repeats": 5,
+ "cases": [],
+ "sweep": [
+  {
+   "case": "ald029-like",
+   "target_mib": 32,
+   "median_s": 1.0540281280000272,
+   "min_s": 1.0536759990000064,
+   "max_s": 1.0541425849996813,
+   "peak_export_bytes": 38894592
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 64,
+   "median_s": 1.0210295209999458,
+   "min_s": 1.0207754069997463,
+   "max_s": 1.0210430130000532,
+   "peak_export_bytes": 75504640
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 128,
+   "median_s": 1.0122329759997228,
+   "min_s": 1.0086375079999925,
+   "max_s": 1.017688224000267,
+   "peak_export_bytes": 151003648
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 256,
+   "median_s": 1.0313837980002063,
+   "min_s": 1.0295573450002848,
+   "max_s": 1.0334705150007721,
+   "peak_export_bytes": 302190080
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 512,
+   "median_s": 1.143981060000442,
+   "min_s": 1.143692089999604,
+   "max_s": 1.1633041610002692,
+   "peak_export_bytes": 607510016
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 1024,
+   "median_s": 1.1671998899992104,
+   "min_s": 1.157343984000363,
+   "max_s": 1.1689051009998366,
+   "peak_export_bytes": 1207968768
+  },
+  {
+   "case": "ald029-like",
+   "target_mib": 2048,
+   "median_s": 1.1509217519997037,
+   "min_s": 1.1481173239999407,
+   "max_s": 1.1658865429999423,
+   "peak_export_bytes": 2418189824
+  }
+ ]
+}

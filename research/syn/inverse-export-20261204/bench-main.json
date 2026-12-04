@@ -1,0 +1,282 @@
+{
+ "device": "NVIDIA GeForce RTX 5070",
+ "torch": "2.14.1+cu130",
+ "chunk_target_bytes": 268435456,
+ "bytes_per_point_constant": 240,
+ "warmups": 2,
+ "repeats": 5,
+ "cases": [
+  {
+   "case": "2d-small-b1",
+   "fixed_shape": [
+    64,
+    64
+   ],
+   "moving_shape": [
+    64,
+    64
+   ],
+   "batch": 1,
+   "output_gib": 9.1552734375e-05,
+   "residual_gib": 6.103515625e-05,
+   "reference": {
+    "median_s": 0.0017918359999384847,
+    "min_s": 0.001747350000186998,
+    "max_s": 0.001876477000223531,
+    "peak_export_bytes": 625152
+   },
+   "chunked_preallocated": {
+    "median_s": 0.001817787999243592,
+    "min_s": 0.0017951079998965724,
+    "max_s": 0.0018659639999896172,
+    "peak_export_bytes": 724992
+   },
+   "chunked_allocating": {
+    "median_s": 0.0018862590004573576,
+    "min_s": 0.0018287449993295013,
+    "max_s": 0.0019420540002101916,
+    "peak_export_bytes": 724992
+   },
+   "bytes_per_point_reference": 152.625
+  },
+  {
+   "case": "2d-fusi-b64",
+   "fixed_shape": [
+    128,
+    128
+   ],
+   "moving_shape": [
+    128,
+    128
+   ],
+   "batch": 64,
+   "output_gib": 0.0234375,
+   "residual_gib": 0.015625,
+   "reference": {
+    "median_s": 0.006980371000281593,
+    "min_s": 0.006892049000271072,
+    "max_s": 0.0070955529999991995,
+    "peak_export_bytes": 118103552
+   },
+   "chunked_preallocated": {
+    "median_s": 0.00707558300018718,
+    "min_s": 0.006893257000228914,
+    "max_s": 0.007259571999384207,
+    "peak_export_bytes": 135018496
+   },
+   "chunked_allocating": {
+    "median_s": 0.007081986000230245,
+    "min_s": 0.006963097999687307,
+    "max_s": 0.0073194050000893185,
+    "peak_export_bytes": 135018496
+   },
+   "bytes_per_point_reference": 112.63232421875
+  },
+  {
+   "case": "3d-small-b1",
+   "fixed_shape": [
+    32,
+    32,
+    32
+   ],
+   "moving_shape": [
+    32,
+    32,
+    32
+   ],
+   "batch": 1,
+   "output_gib": 0.000732421875,
+   "residual_gib": 0.000732421875,
+   "reference": {
+    "median_s": 0.002079713999592059,
+    "min_s": 0.002024911000262364,
+    "max_s": 0.002142364999599522,
+    "peak_export_bytes": 5541888
+   },
+   "chunked_preallocated": {
+    "median_s": 0.0019726059999811696,
+    "min_s": 0.0019416889999774867,
+    "max_s": 0.001991166999687266,
+    "peak_export_bytes": 6557696
+   },
+   "chunked_allocating": {
+    "median_s": 0.001966456999980437,
+    "min_s": 0.001896482999654836,
+    "max_s": 0.001981153000087943,
+    "peak_export_bytes": 6557696
+   },
+   "bytes_per_point_reference": 169.125
+  },
+  {
+   "case": "3d-small-b8",
+   "fixed_shape": [
+    32,
+    32,
+    32
+   ],
+   "moving_shape": [
+    32,
+    32,
+    32
+   ],
+   "batch": 8,
+   "output_gib": 0.005859375,
+   "residual_gib": 0.005859375,
+   "reference": {
+    "median_s": 0.0030662660001326003,
+    "min_s": 0.003023302999281441,
+    "max_s": 0.0030805019996478222,
+    "peak_export_bytes": 33296896
+   },
+   "chunked_preallocated": {
+    "median_s": 0.0030529349996868405,
+    "min_s": 0.0029807829996570945,
+    "max_s": 0.003080764000515046,
+    "peak_export_bytes": 39588864
+   },
+   "chunked_allocating": {
+    "median_s": 0.00304701599998225,
+    "min_s": 0.003004273000442481,
+    "max_s": 0.003111125000032189,
+    "peak_export_bytes": 39588864
+   },
+   "bytes_per_point_reference": 127.017578125
+  },
+  {
+   "case": "3d-medium-b1",
+   "fixed_shape": [
+    96,
+    96,
+    96
+   ],
+   "moving_shape": [
+    96,
+    96,
+    96
+   ],
+   "batch": 1,
+   "output_gib": 0.019775390625,
+   "residual_gib": 0.019775390625,
+   "reference": {
+    "median_s": 0.011975696999797947,
+    "min_s": 0.011926399000003585,
+    "max_s": 0.01206953800010524,
+    "peak_export_bytes": 149526016
+   },
+   "chunked_preallocated": {
+    "median_s": 0.012017928000204847,
+    "min_s": 0.011984051999206713,
+    "max_s": 0.012203436000163492,
+    "peak_export_bytes": 176951296
+   },
+   "chunked_allocating": {
+    "median_s": 0.012137167000219051,
+    "min_s": 0.012015284999506548,
+    "max_s": 0.012526708000223152,
+    "peak_export_bytes": 176951296
+   },
+   "bytes_per_point_reference": 169.00636574074073
+  },
+  {
+   "case": "3d-medium-b4",
+   "fixed_shape": [
+    96,
+    96,
+    96
+   ],
+   "moving_shape": [
+    96,
+    96,
+    96
+   ],
+   "batch": 4,
+   "output_gib": 0.0791015625,
+   "residual_gib": 0.0791015625,
+   "reference": {
+    "median_s": 0.030968267999924137,
+    "min_s": 0.030777486999795656,
+    "max_s": 0.03127127700008714,
+    "peak_export_bytes": 475928064
+   },
+   "chunked_preallocated": {
+    "median_s": 0.029540270999859786,
+    "min_s": 0.0290243699992061,
+    "max_s": 0.03317152999989048,
+    "peak_export_bytes": 210015232
+   },
+   "chunked_allocating": {
+    "median_s": 0.03036781299942959,
+    "min_s": 0.030121615999632922,
+    "max_s": 0.030970564000199374,
+    "peak_export_bytes": 210015232
+   },
+   "bytes_per_point_reference": 134.48307291666666
+  },
+  {
+   "case": "3d-ald029-moving",
+   "fixed_shape": [
+    288,
+    152,
+    222
+   ],
+   "moving_shape": [
+    576,
+    305,
+    444
+   ],
+   "batch": 1,
+   "output_gib": 1.743478775024414,
+   "residual_gib": 0.21722030639648438,
+   "reference": {
+    "error": "OutOfMemoryError",
+    "message": "CUDA out of memory. Tried to allocate 1.74 GiB. GPU 0 has a total capacity of 11.54 GiB of which 311.75 MiB is free. Including non-PyTorch memory, this process has 9.64 GiB memory in use. Of the alloc"
+   },
+   "chunked_preallocated": {
+    "median_s": 1.0310303099995508,
+    "min_s": 1.03097931100001,
+    "max_s": 1.0314692170004491,
+    "peak_export_bytes": 256625152
+   },
+   "chunked_allocating": {
+    "median_s": 1.0854436990002796,
+    "min_s": 1.0809730440005296,
+    "max_s": 1.0999068980008815,
+    "peak_export_bytes": 256625152
+   },
+   "bytes_per_point_reference": null
+  },
+  {
+   "case": "3d-ald029-both-full",
+   "fixed_shape": [
+    576,
+    305,
+    444
+   ],
+   "moving_shape": [
+    576,
+    305,
+    444
+   ],
+   "batch": 1,
+   "output_gib": 1.743478775024414,
+   "residual_gib": 1.743478775024414,
+   "reference": {
+    "error": "OutOfMemoryError",
+    "message": "CUDA out of memory. Tried to allocate 1.74 GiB. GPU 0 has a total capacity of 11.54 GiB of which 927.75 MiB is free. Including non-PyTorch memory, this process has 9.04 GiB memory in use. Of the alloc"
+   },
+   "chunked_preallocated": {
+    "median_s": 1.028792224999961,
+    "min_s": 1.0283419989991671,
+    "max_s": 1.0301766610000413,
+    "peak_export_bytes": 256009728
+   },
+   "chunked_allocating": {
+    "median_s": 1.0803017139996882,
+    "min_s": 1.0796960050001871,
+    "max_s": 1.0910033539994402,
+    "peak_export_bytes": 256009728
+   },
+   "bytes_per_point_reference": null
+  }
+ ]
+}

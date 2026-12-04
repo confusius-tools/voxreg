@@ -1,0 +1,112 @@
+[
+ {
+  "case": "3d-b1-single",
+  "output_shape": [
+   1,
+   3,
+   22,
+   17,
+   25
+  ],
+  "chunks": 1,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.36451541929980763,
+  "max_residual_part_mm": 0.08251108816212625,
+  "residual_nonzero_fraction": 0.43411764705882355
+ },
+ {
+  "case": "3d-b3-single",
+  "output_shape": [
+   3,
+   3,
+   22,
+   17,
+   25
+  ],
+  "chunks": 1,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.6014007428859598,
+  "max_residual_part_mm": 0.10670250292597494,
+  "residual_nonzero_fraction": 0.3861437908496732
+ },
+ {
+  "case": "3d-b3-chunks",
+  "output_shape": [
+   3,
+   3,
+   22,
+   17,
+   25
+  ],
+  "chunks": 253,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.6014007428859598,
+  "max_residual_part_mm": 0.10670250292597494,
+  "residual_nonzero_fraction": 0.3861437908496732
+ },
+ {
+  "case": "3d-b2-tiny-chunks",
+  "output_shape": [
+   2,
+   3,
+   9,
+   13,
+   11
+  ],
+  "chunks": 184,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.21958026023852248,
+  "max_residual_part_mm": 0.1030124149851787,
+  "residual_nonzero_fraction": 0.4281274281274281
+ },
+ {
+  "case": "3d-b2-one-voxel",
+  "output_shape": [
+   2,
+   3,
+   5,
+   6,
+   4
+  ],
+  "chunks": 120,
+  "max_abs_diff_mm": 5.551115123125783e-17,
+  "bitwise_equal": false,
+  "max_affine_part_mm": 0.21958026023852248,
+  "max_residual_part_mm": 0.05288111851458177,
+  "residual_nonzero_fraction": 0.29583333333333334
+ },
+ {
+  "case": "2d-b1-single",
+  "output_shape": [
+   1,
+   3,
+   33,
+   47
+  ],
+  "chunks": 1,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.19247548572606207,
+  "max_residual_part_mm": 0.06319321643244605,
+  "residual_nonzero_fraction": 0.4059746400171932
+ },
+ {
+  "case": "2d-b4-chunks",
+  "output_shape": [
+   4,
+   3,
+   33,
+   47
+  ],
+  "chunks": 16,
+  "max_abs_diff_mm": 0.0,
+  "bitwise_equal": true,
+  "max_affine_part_mm": 0.9227679216913147,
+  "max_residual_part_mm": 0.10511211291613487,
+  "residual_nonzero_fraction": 0.42467225445948853
+ }
+]
