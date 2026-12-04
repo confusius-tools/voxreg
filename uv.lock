@@ -2975,8 +2975,6 @@ benchmarks = [
 examples = [
     { name = "matplotlib" },
     { name = "nibabel" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.dev-dependencies]
@@ -2988,8 +2986,6 @@ dev = [
     { name = "prek" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "simpleitk" },
     { name = "ty" },
 ]
@@ -3005,7 +3001,6 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.3.4" },
     { name = "rich", specifier = ">=14.2.0" },
     { name = "scipy", specifier = ">=1.16.3" },
-    { name = "scipy", marker = "extra == 'examples'", specifier = ">=1.16.3" },
     { name = "torch", specifier = ">=2.14.1" },
     { name = "voxeldata", extras = ["io"], specifier = ">=0.0.11" },
     { name = "xarray", specifier = ">=2026.9.0" },
@@ -3021,7 +3016,6 @@ dev = [
     { name = "prek", specifier = ">=0.4.8" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.17.3" },
-    { name = "scipy", specifier = ">=1.16.3" },
     { name = "simpleitk", specifier = ">=2.5.3" },
     { name = "ty", specifier = ">=0.0.95,<0.1.0" },
 ]

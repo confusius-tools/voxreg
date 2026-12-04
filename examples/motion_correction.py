@@ -1,4 +1,8 @@
-"""Reproduce the 120-frame motion-correction example using canonical VoxelData."""
+"""Rigidly motion-correct a single-slice fUSI recording and plot the result.
+
+The input is a four-dimensional NIfTI recording with one slice, mm spatial units
+and declared timing. No dataset ships with voxreg; pass your own recording.
+"""
 
 import argparse
 import hashlib
@@ -18,11 +22,33 @@ import xarray as xr
 from scipy.ndimage import map_coordinates
 from voxeldata import create_voxeldata
 
-from voxreg import (
-    position_to_world,
-    register,
-)
-from voxreg.sampling import make_plane
+from voxreg import position_to_world, register
+
+
+def get_plane_frame(
+    data: xr.DataArray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the in-plane orthonormal basis and geometric center of a slice.
+
+    Parameters
+    ----------
+    data : xarray.DataArray
+        Single-k VoxelData recording.
+
+    Returns
+    -------
+    basis : (3, 2) numpy.ndarray
+        World z/y/x unit vectors along i, then the orthogonalized j direction.
+    center : (3,) numpy.ndarray
+        World z/y/x position of the grid center, in mm.
+    """
+    affine = position_to_world(data)
+    pixels = affine[:3, [2, 1]]
+    e_i = pixels[:, 0] / np.linalg.norm(pixels[:, 0])
+    e_j = pixels[:, 1] - e_i * np.dot(e_i, pixels[:, 1])
+    e_j /= np.linalg.norm(e_j)
+    center_pixel = np.array([data.sizes["i"] - 1, data.sizes["j"] - 1]) / 2
+    return np.column_stack((e_i, e_j)), affine[:3, 3] + pixels @ center_pixel
 
 
 def load_recording(path: Path, window: slice | None = None) -> xr.DataArray:
@@ -206,17 +232,15 @@ def plot_results(
         movies["ITK"] = reference["registered"][:, 0]
         mappings["ITK"] = reference["transforms"]
     time = data.time.values
-    plane = make_plane(data)
+    basis, center = get_plane_frame(data)
     j, i = np.indices(raw.shape[1:])
     homogeneous = np.stack((np.zeros_like(j), j, i, np.ones_like(j))).reshape(4, -1)
     points = (position_to_world(data) @ homogeneous)[:3]
     fig, axes = plt.subplots(4, 1, figsize=(10, 11), sharex=True, layout="constrained")
     for name, matrices in mappings.items():
-        local_r = plane.basis.T @ matrices[:, :3, :3] @ plane.basis
+        local_r = basis.T @ matrices[:, :3, :3] @ basis
         angle = np.arctan2(local_r[:, 1, 0], local_r[:, 0, 0])
-        shift = (
-            matrices[:, :3, :3] @ plane.center + matrices[:, :3, 3] - plane.center
-        ) @ plane.basis
+        shift = (matrices[:, :3, :3] @ center + matrices[:, :3, 3] - center) @ basis
         axes[0].plot(time, np.rad2deg(angle), label=name)
         axes[1].plot(time, shift[:, 0], label=f"{name} intrinsic i")
         axes[1].plot(time, shift[:, 1], label=f"{name} intrinsic j", linestyle="--")
@@ -342,7 +366,9 @@ def main() -> None:
     """Run the fixed notebook window, export outputs and optionally score ITK."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("artifacts/notebook"))
+    parser.add_argument(
+        "--output", type=Path, default=Path("artifacts/motion_correction")
+    )
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--batch-size", type=int, default=32)
@@ -413,30 +439,36 @@ def main() -> None:
     if reference is not None:
         if digest != json.loads(str(reference["metadata"]))["sha256"]:
             raise ValueError("Reference source hash does not match input.")
-        db = 10 * np.log10(np.maximum(data.values[:, 0] / data.values.max(), 1e-12))
+        decibels = 10 * np.log10(
+            np.maximum(data.values[:, 0] / data.values.max(), 1e-12)
+        )
         affine = position_to_world(data)
         sampled, vox_valid = sample_matrices(
-            db, result["forward"].to_dataset()["transform"].values, affine
+            decibels, result["forward"].to_dataset()["transform"].values, affine
         )
-        itk_sampled, itk_valid = sample_matrices(db, reference["transforms"], affine)
+        itk_sampled, itk_valid = sample_matrices(
+            decibels, reference["transforms"], affine
+        )
         common = vox_valid & itk_valid
         before, vox_scores, itk_scores = [], [], []
         for frame, mask in enumerate(common):
             if np.count_nonzero(mask) < 2:
                 raise ValueError(f"No common scoring support in frame {frame}.")
             for images, scores in (
-                (db, before),
+                (decibels, before),
                 (sampled, vox_scores),
                 (itk_sampled, itk_scores),
             ):
-                scores.append(np.corrcoef(db[0][mask], images[frame][mask])[0, 1] ** 2)
+                scores.append(
+                    np.corrcoef(decibels[0][mask], images[frame][mask])[0, 1] ** 2
+                )
         comparison.update(
             before_ncc2=np.array(before),
             voxreg_ncc2=np.array(vox_scores),
             itk_ncc2=np.array(itk_scores),
             common_fraction=common.mean(axis=(1, 2)),
         )
-        j, i = np.indices(db.shape[1:])
+        j, i = np.indices(decibels.shape[1:])
         points = affine @ np.stack((np.zeros_like(j), j, i, np.ones_like(j))).reshape(
             4, -1
         )

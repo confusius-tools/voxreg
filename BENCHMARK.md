@@ -22,7 +22,9 @@ input-size/memory-scaling comparison. Eager recipes create/reuse an isolated
 Python 3.13 environment with ANTsPy 0.6.3; lazy mode does not install ANTsPy.
 
 Live entry points and helpers live in `benchmarks/`; examples and local
-`artifacts/` remain separate. Inspect modes without running work:
+`artifacts/` remain separate. The FireANTs and SimpleITK comparators come
+from the `dev` dependency group, which `uv run` installs by default; the
+`benchmarks` extra adds only plotting. Inspect modes without running work:
 
 ```bash
 uv run --extra benchmarks python benchmarks/benchmark_register.py --list

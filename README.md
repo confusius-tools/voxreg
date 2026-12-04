@@ -583,4 +583,5 @@ just benchmark-register artifacts/lazy-sweep --lazy --size-gib 1 4 --devices cud
 - [Benchmark guide](BENCHMARK.md): registration/resampling runtime, accuracy and peak memory.
 - [Design](DESIGN.md): physical conventions and implementation details.
 - [Validation](VALIDATION.md): correctness checks and known accuracy limits.
-- [Motion-correction example](examples/notebook_motion_correction.py).
+- [Motion-correction example](examples/motion_correction.py), which needs a
+  single-slice four-dimensional NIfTI recording of your own.
