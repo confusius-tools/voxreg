@@ -4,6 +4,7 @@ import threading
 import time
 import weakref
 
+import cloudpickle
 import dask
 import dask.array as da
 import numpy as np
@@ -921,3 +922,15 @@ def test_disk_backed_graph_serialization_contains_metadata_not_dense_placeholder
     assert_allclose(position_to_world(actual), position_to_world(fixed), rtol=0, atol=0)
     assert actual.name == expected.name
     assert actual.attrs["units"] == "arbitrary"
+
+
+def test_lazy_resampling_graph_holds_one_spatial_source(recording_factory):
+    """Per-frame lazy maps share one serialized copy of a spatial moving image."""
+    data, _, _ = recording_factory()
+    image = data.isel(time=0, drop=True)
+    matrices = da.from_array(np.repeat(np.eye(4)[None], 8, axis=0), chunks=(1, 4, 4))
+    resampled, _ = resample(image, image, matrices, device="cpu")
+    graph = cloudpickle.dumps(dict(resampled.data.__dask_graph__()))
+    assert len(graph) < 2 * image.nbytes
+    expected, _ = resample(image, image, np.eye(4), device="cpu")
+    assert_array_equal(resampled.compute(scheduler="synchronous")[3], expected)

@@ -220,6 +220,37 @@ def select_frame_grid(
     return grid
 
 
+def select_grid_frames(
+    grid: Plane | SpatialGrid, indices: torch.Tensor
+) -> Plane | SpatialGrid:
+    """Select arbitrary frames of a fitting batch's plane placements.
+
+    Parameters
+    ----------
+    grid : Plane or SpatialGrid
+        Batch geometry with shared or per-frame plane rotations.
+    indices : torch.Tensor
+        Integer frame positions within the batch, on the geometry device.
+
+    Returns
+    -------
+    Plane or SpatialGrid
+        Geometry sharing the original lattices and the selected plane placements.
+    """
+    if (
+        isinstance(grid, SpatialGrid)
+        and grid.plane_rotation is not None
+        and len(grid.plane_rotation) > 1
+    ):
+        assert grid.resident_rotation is not None
+        return replace(
+            grid,
+            plane_rotation=grid.plane_rotation[indices.cpu().numpy()],
+            resident_rotation=grid.resident_rotation[indices],
+        )
+    return grid
+
+
 def make_grid(
     fixed: xr.DataArray,
     moving: xr.DataArray,

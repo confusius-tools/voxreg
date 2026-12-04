@@ -154,16 +154,28 @@ def test_terminal_check_preserves_frozen_full_budget_results(
     stopped = register(data, return_transforms=True, **options)
     stopped_calls = len(calls)
     calls.clear()
-    monkeypatch.setattr(linear, "all_frames_stopped", lambda status: False)
+    monkeypatch.setattr(linear, "count_active_frames", len)
     full_budget = register(data, return_transforms=True, **options)
     assert stopped_calls < len(calls)
-    for field in [
-        "images/registered",
-        "images/valid",
-        "forward/transform",
-        "diagnostics",
-    ]:
-        xr.testing.assert_equal(stopped[field], full_budget[field])
+    # Early stopping also compacts the batch, so CUDA kernels may round
+    # continuous values differently for the smaller batch.
+    xr.testing.assert_equal(stopped["images/valid"], full_budget["images/valid"])
+    for name in ("status", "n_iterations"):
+        xr.testing.assert_equal(
+            stopped["diagnostics"][name], full_budget["diagnostics"][name]
+        )
+    xr.testing.assert_allclose(
+        stopped["images/registered"],
+        full_budget["images/registered"],
+        rtol=0,
+        atol=1e-5,
+    )
+    xr.testing.assert_allclose(
+        stopped["forward/transform"],
+        full_budget["forward/transform"],
+        rtol=0,
+        atol=1e-6,
+    )
 
 
 def test_polling_checks_the_whole_batch_before_each_update(
@@ -182,10 +194,10 @@ def test_polling_checks_the_whole_batch_before_each_update(
     def not_finished(status):
         assert status.shape == (3,)
         polls.append(len(evaluations))
-        return False
+        return len(status)
 
     monkeypatch.setattr(linear, "compute_global_ncc", metric)
-    monkeypatch.setattr(linear, "all_frames_stopped", not_finished)
+    monkeypatch.setattr(linear, "count_active_frames", not_finished)
     data, _, _ = recording_factory()
     options: RegistrationOptions = {
         "device": device,

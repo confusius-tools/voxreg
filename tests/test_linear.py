@@ -501,7 +501,8 @@ def test_invalid_affine_frame_does_not_stop_companions(
     def properties(parameters, grid):
         nonlocal calls
         valid, sign = original(parameters, grid)
-        if calls > 0:
+        # Once frame 0 stops, compaction drops it from the evaluated batch.
+        if calls > 0 and len(valid) == 2:
             valid[0] = False
         calls += 1
         return valid, sign
@@ -552,3 +553,39 @@ def test_invalid_transform_family(bad, recording_factory):
     data, _, _ = recording_factory()
     with pytest.raises(ValueError, match="transform must"):
         register(data, transform=bad, progress=False)
+
+
+def test_stopped_frames_leave_the_evaluated_batch(recording_factory, monkeypatch):
+    """Frames that fail at once stop costing work and leave companions unchanged."""
+    from voxreg import linear
+
+    data, _, _ = recording_factory()
+    fixed = data.isel(time=0, drop=True)
+    moving = xr.concat([data.isel(time=[1])] + [data.isel(time=[1]) * 0] * 3, "time")
+    moving = moving.assign_coords(time=np.arange(4.0))
+    sample = linear.sample_rigid
+    sizes = []
+
+    def counted_sample(images, *args, **kwargs):
+        sizes.append(len(images))
+        return sample(images, *args, **kwargs)
+
+    monkeypatch.setattr(linear, "sample_rigid", counted_sample)
+    options: RegistrationOptions = {
+        "device": "cpu",
+        "max_iterations": 20,
+        "progress": False,
+    }
+    batch = register(moving, fixed, return_transforms=True, **options)
+    assert sizes[0] == 4
+    # Diagnostics sample the full batch after fitting.
+    assert sizes[1:-2] == [1] * (len(sizes) - 3)
+    alone = register(moving.isel(time=[0]), fixed, return_transforms=True, **options)
+    np.testing.assert_array_equal(
+        batch["diagnostics"].to_dataset().status,
+        ["max_iterations"] + ["invalid_metric"] * 3,
+    )
+    np.testing.assert_array_equal(
+        batch["forward"].to_dataset()["transform"][0],
+        alone["forward"].to_dataset()["transform"][0],
+    )

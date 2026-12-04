@@ -3,8 +3,8 @@
 import torch
 
 
-def all_frames_stopped(status: torch.Tensor) -> bool:
-    """Read whether a whole batch has stopped, synchronizing CUDA once.
+def count_active_frames(status: torch.Tensor) -> int:
+    """Count frames that are still fitting, synchronizing CUDA once.
 
     Parameters
     ----------
@@ -13,10 +13,10 @@ def all_frames_stopped(status: torch.Tensor) -> bool:
 
     Returns
     -------
-    bool
-        Whether every frame has a terminal status.
+    int
+        Number of frames without a terminal status.
     """
-    return not (status == 0).any().item()
+    return int((status == 0).sum().item())
 
 
 class WindowConvergence:
@@ -57,6 +57,18 @@ class WindowConvergence:
         )
         self.total = self.history.new_zeros(batch_size)
         self.count = torch.zeros(batch_size, dtype=torch.int64, device=device)
+
+    def select(self, indices: torch.Tensor) -> None:
+        """Keep only the selected frames' histories, in the given order.
+
+        Parameters
+        ----------
+        indices : torch.Tensor
+            Integer frame positions to retain.
+        """
+        self.history = self.history[indices]
+        self.total = self.total[indices]
+        self.count = self.count[indices]
 
     @torch.no_grad()
     def update(self, loss: torch.Tensor, active: torch.Tensor) -> torch.Tensor:

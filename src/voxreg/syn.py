@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 import xarray as xr
 
-from voxreg.convergence import WindowConvergence, all_frames_stopped
+from voxreg.convergence import WindowConvergence, count_active_frames
 from voxreg.fields import (
     check_field,
     compose_fields,
@@ -278,7 +278,7 @@ def _fit(
             bm = torch.where(improved[broadcast], um.detach(), bm)
             best_loss = torch.where(improved, loss.detach(), best_loss)
         # An unusable trial can finish the batch before any field update.
-        finished = iteration == max_iterations or all_frames_stopped(status)
+        finished = iteration == max_iterations or count_active_frames(status) == 0
         if callback is not None and (finished or iteration % callback_interval == 0):
 
             def load_images(uf=uf, um=um, valid=valid):
@@ -315,6 +315,8 @@ def _fit(
             um = torch.where((status == 0)[broadcast], candidate_m, um)
         uf = uf.detach().requires_grad_(True)
         um = um.detach().requires_grad_(True)
+    # The final trial's autograd graph is never used; free it before finalizing.
+    del loss, meaningful, valid, good
     if not finalize:
         with torch.no_grad():
             objective, meaningful, _ = _compute_midpoint_loss(

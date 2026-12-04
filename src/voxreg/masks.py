@@ -1,5 +1,6 @@
 """Native-grid ROI masks sampled through complete physical registration pulls."""
 
+from copy import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -143,10 +144,52 @@ class _MaskSampler:
         self.sizes = torch.tensor(
             source.values.shape[2:], device=source.values.device, dtype=torch.float64
         )
+        self.static = None
 
     @torch.no_grad()
     def sample(self, count, parameters=None, displacement=None):
-        """Evaluate binary cells; no ROI gradient or out-of-domain border extension."""
+        """Evaluate binary cells; no ROI gradient or out-of-domain border extension.
+
+        Parameters
+        ----------
+        count : int
+            Number of frames to evaluate.
+        parameters : torch.Tensor, optional
+            Centered physical parameters of the complete pull. If not provided,
+            the mask is sampled at the untransformed domain positions.
+        displacement : torch.Tensor, optional
+            Physical residual field applied before the parameterized pull.
+
+        Returns
+        -------
+        torch.Tensor
+            Boolean ROI membership at each domain sample, with a leading frame axis.
+        """
+        if parameters is not None or displacement is not None:
+            return self._sample(count, parameters, displacement)
+        # An untransformed ROI, e.g. the fixed mask of a linear fit, is constant
+        # across optimizer iterations.
+        if self.static is None or len(self.static) != count:
+            self.static = self._sample(count)
+        return self.static
+
+    def _sample(self, count, parameters=None, displacement=None):
+        """Evaluate binary cells under an optional pull without caching.
+
+        Parameters
+        ----------
+        count : int
+            Number of frames to evaluate.
+        parameters : torch.Tensor, optional
+            Centered physical parameters of the complete pull.
+        displacement : torch.Tensor, optional
+            Physical residual field applied before the parameterized pull.
+
+        Returns
+        -------
+        torch.Tensor
+            Boolean ROI membership at each domain sample, with a leading frame axis.
+        """
         geometry = self.geometry
         if parameters is None:
             query = (self.local + self.origin)[None].expand(count, *self.local.shape)
@@ -230,6 +273,31 @@ class MetricMasks:
         self.sources = (fixed, moving)
         self.fixed = None if fixed is None else _MaskSampler(fixed, domain, geometry)
         self.moving = None if moving is None else _MaskSampler(moving, domain, geometry)
+
+    def select_frames(self, indices: torch.Tensor) -> "MetricMasks":
+        """Restrict per-frame ROIs to selected frames of the batch.
+
+        Parameters
+        ----------
+        indices : torch.Tensor
+            Integer frame positions within the batch.
+
+        Returns
+        -------
+        MetricMasks
+            Masks sharing cached domain coordinates and any shared ROIs.
+        """
+        selected = copy(self)
+        for name in ("fixed", "moving"):
+            sampler = getattr(self, name)
+            if sampler is not None and len(sampler.source.values) > 1:
+                sampler = copy(sampler)
+                sampler.source = _MaskSource(
+                    sampler.source.values[indices], sampler.source.affine
+                )
+                sampler.static = None
+                setattr(selected, name, sampler)
+        return selected
 
     def apply(
         self,

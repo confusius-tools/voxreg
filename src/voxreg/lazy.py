@@ -880,7 +880,7 @@ def _run_resampling_batch(
     Parameters
     ----------
     moving : xarray.DataArray
-        Eager source batch.
+        Eager source batch, or one spatial image shared by per-frame maps.
     grid : xarray.Dataset
         Native reference coordinates and their voxel-to-world index.
     transforms : object
@@ -986,6 +986,13 @@ def resample_lazy(
         else 1
     )
     spatial = "time" not in moving.dims and not per_frame
+    # Tasks share one spatial source; per-task slices of its broadcast time view
+    # would each serialize a dense copy.
+    shared_moving = (
+        delayed(_eager_dependency(moving))
+        if "time" not in moving.dims and per_frame
+        else None
+    )
     if "time" not in moving.dims:
         time = transforms.time if labeled and per_frame else np.arange(count)
         moving = moving.expand_dims(time=time)
@@ -1010,7 +1017,9 @@ def resample_lazy(
         if not per_frame:
             selected = shared
         task = delayed(_run_resampling_batch)(
-            _eager_dependency(moving.isel(time=slice(first, last))),
+            shared_moving
+            if shared_moving is not None
+            else _eager_dependency(moving.isel(time=slice(first, last))),
             reference_dependency,
             _eager_dependency(selected),
             interpolation,

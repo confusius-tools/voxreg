@@ -10,7 +10,7 @@ import numpy.typing as npt
 import torch
 import xarray as xr
 
-from voxreg.convergence import WindowConvergence, all_frames_stopped
+from voxreg.convergence import WindowConvergence, count_active_frames
 from voxreg.interpolation import restore_image_dtype, select_resampling_dtype
 from voxreg.masks import (
     MetricMasks,
@@ -35,6 +35,7 @@ from voxreg.sampling import (
     recover_initial_parameters,
     sample_rigid,
     select_frame_grid,
+    select_grid_frames,
 )
 from voxreg.transforms import (
     build_linear_diagnostics,
@@ -152,7 +153,60 @@ def _optimize(
         if plane.transform == "affine"
         else None
     )
+    # Stopped frames keep their best state, so evaluating them only costs time.
+    # Once at most half of the evaluated frames remain active, compact the working
+    # batch; `rows` maps working frames to batch positions and the full arrays
+    # hold every frame's latest state.
+    full_images, full_fixed, full_plane, full_masks = images, fixed, plane, metric_masks
+    per_frame_fixed = fixed.ndim == images.ndim and len(fixed) == b > 1
+    rows = torch.arange(b, device=images.device)
+    full = {
+        "u": u.detach().clone(),
+        "best": best.clone(),
+        "best_loss": best_loss.clone(),
+        "steps": steps.clone(),
+        "status": status.clone(),
+    }
+    remaining = b
+
+    def store():
+        """Write the working frames' state into the full-batch arrays."""
+        for name, value in (
+            ("u", u.detach()),
+            ("best", best),
+            ("best_loss", best_loss),
+            ("steps", steps),
+            ("status", status),
+        ):
+            full[name][rows] = value
+
+    def load_full_images():
+        """Sample every frame of the batch at its current parameters."""
+        with torch.no_grad():
+            parameters = full["u"] * full_plane.parameter_scale
+            moved, valid = sample_rigid(full_images, parameters, full_plane)
+            if full_masks is not None:
+                valid = full_masks.apply(valid, parameters)
+        return full_fixed.detach(), moved, valid
+
     for iteration in range(max_iterations + 1):
+        if 0 < remaining <= len(rows) // 2:
+            store()
+            keep = (status == 0).nonzero().squeeze(1)
+            rows = rows[keep]
+            images, constant, status = images[keep], constant[keep], status[keep]
+            best, best_loss, steps = best[keep], best_loss[keep], steps[keep]
+            moment, variance = moment[keep], variance[keep]
+            u = u.detach()[keep].requires_grad_(True)
+            plane = select_grid_frames(plane, keep)
+            if per_frame_fixed:
+                fixed = fixed[keep]
+            if metric_masks is not None:
+                metric_masks = metric_masks.select_frames(keep)
+            if monitor is not None:
+                monitor.select(keep)
+            if orientation is not None:
+                orientation = orientation[keep]
         with torch.set_grad_enabled(iteration < max_iterations):
             moved, valid = sample_rigid(images, u * plane.parameter_scale, plane)
             if metric_masks is not None:
@@ -177,17 +231,32 @@ def _optimize(
             best = torch.where(improved[:, None], u.detach(), best)
             best_loss = torch.where(improved, loss.detach(), best_loss)
         # References, failures and skipped frames can finish before a window fills.
-        finished = iteration == max_iterations or all_frames_stopped(status)
+        finished = iteration == max_iterations
+        if not finished:
+            remaining = count_active_frames(status)
+            finished = remaining == 0
+        if callback is not None:
+            reported = torch.where(meaningful & ~constant, loss.detach(), torch.nan)
+            if "reported" not in full:
+                full["reported"] = reported.new_full((b,), torch.nan)
+            full["reported"][rows] = reported
         if callback is not None and (finished or iteration % callback_interval == 0):
-            callback(
-                steps,
-                torch.where(meaningful & ~constant, loss.detach(), torch.nan),
-                lambda moved=moved, valid=valid: (
-                    fixed.detach(),
-                    moved.detach(),
-                    valid.detach(),
-                ),
-            )
+            if len(rows) == b:
+                callback(
+                    steps,
+                    reported,
+                    lambda moved=moved, valid=valid, fixed=fixed: (
+                        fixed.detach(),
+                        moved.detach(),
+                        valid.detach(),
+                    ),
+                )
+            else:
+                # Compacted frames report their last, unchanged objective.
+                store()
+                callback(
+                    full["steps"].clone(), full["reported"].clone(), load_full_images
+                )
         if finished:
             break
         active = status == 0
@@ -217,8 +286,9 @@ def _optimize(
             )
             candidate = u - torch.where(active[:, None], delta, 0)
         u = candidate.detach().requires_grad_(True)
-    status = torch.where(status == 0, 5, status)
-    return best * plane.parameter_scale, steps, status
+    store()
+    status = torch.where(full["status"] == 0, 5, full["status"])
+    return full["best"] * plane.parameter_scale, full["steps"], status
 
 
 def _optimize_pyramid(
