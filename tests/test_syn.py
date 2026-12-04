@@ -745,7 +745,7 @@ def test_local_ncc_against_explicit_neighborhoods(device, shape, dtype):
 
 
 @pytest.mark.parametrize("planar", [True, False])
-def test_syn_chunked_inverse_export_matches_single_chunk(
+def test_syn_chunked_field_exports_match_single_chunk(
     nonlinear_pair_factory, monkeypatch, device, planar
 ):
     from voxreg import syn
@@ -776,13 +776,14 @@ def test_syn_chunked_inverse_export_matches_single_chunk(
     }
     single = register(recording, fixed, **options)
     # A one-byte target forces one-voxel chunks through every export step.
-    monkeypatch.setattr(syn, "_INVERSE_EXPORT_CHUNK_BYTES", 1)
+    monkeypatch.setattr(syn, "_EXPORT_CHUNK_BYTES", 1)
     chunked = register(recording, fixed, **options)
-    expected = single["inverse"].to_dataset()["transform"]
-    actual = chunked["inverse"].to_dataset()["transform"]
-    assert actual.dtype == np.float64
-    assert actual.dims == expected.dims
-    assert_allclose(actual.values, expected.values, rtol=0, atol=1e-12)
+    for name in ("forward", "inverse"):
+        expected = single[name].to_dataset()["transform"]
+        actual = chunked[name].to_dataset()["transform"]
+        assert actual.dtype == np.float64
+        assert actual.dims == expected.dims
+        assert_allclose(actual.values, expected.values, rtol=0, atol=1e-12)
     # The export carries both the affine seed and a fitted residual.
     world = (
         np.moveaxis(np.indices(moving.shape), 0, -1)

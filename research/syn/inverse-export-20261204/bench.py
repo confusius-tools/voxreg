@@ -1,6 +1,6 @@
 """Benchmark inverse-export time and peak CUDA memory, separate from fitting.
 
-Usage: python bench.py OUTPUT.json [--sweep]
+Usage: python bench.py OUTPUT.json [--sweep | --forward]
 """
 
 import gc
@@ -91,6 +91,44 @@ def bench_case(name, fixed_shape, moving_shape, batch, planar, spacing, reps):
     return row
 
 
+def bench_forward_case(name, fixed_shape, batch, planar, spacing, reps):
+    """Benchmark the forward export, whose output lies on the fixed grid."""
+    case = make_case(
+        fixed_shape,
+        fixed_shape,
+        batch=batch,
+        planar=planar,
+        fixed_spacing=spacing,
+        moving_spacing=spacing,
+    )
+    residual, grid, matrices, fixed, _ = case
+    arguments = (residual, grid, matrices, fixed)
+    row = {
+        "case": name,
+        "fixed_shape": fixed_shape,
+        "batch": batch,
+        "output_gib": batch * 3 * int(np.prod(fixed_shape)) * 8 / 2**30,
+        "residual_gib": residual.numel() * 8 / 2**30,
+    }
+    try:
+        row["reference"] = measure(
+            lambda: reference._build_world_field(*arguments).cpu().numpy(),
+            repeats=reps,
+        )
+    except torch.OutOfMemoryError as error:
+        row["reference"] = {"error": "OutOfMemoryError", "message": str(error)[:200]}
+    gc.collect()
+    torch.cuda.empty_cache()
+    out = np.empty((batch, 3, *fixed_shape))
+    row["chunked_preallocated"] = measure(
+        lambda: syn._build_world_field(*arguments, out=out), repeats=reps
+    )
+    case = arguments = residual = out = None  # Release buffers before the next case.
+    gc.collect()
+    torch.cuda.empty_cache()
+    return row
+
+
 def sweep(name, fixed_shape, moving_shape, batch, spacing):
     """Time and memory against the internal chunk target."""
     case = make_case(
@@ -102,13 +140,13 @@ def sweep(name, fixed_shape, moving_shape, batch, spacing):
     )
     out = np.empty((batch, 3, *moving_shape))
     rows = []
-    default = syn._INVERSE_EXPORT_CHUNK_BYTES
+    default = syn._EXPORT_CHUNK_BYTES
     for mib in (32, 64, 128, 256, 512, 1024, 2048):
-        syn._INVERSE_EXPORT_CHUNK_BYTES = mib * 2**20
+        syn._EXPORT_CHUNK_BYTES = mib * 2**20
         result = measure(lambda: run_new(case, out), repeats=3, warmups=1)
         rows.append({"case": name, "target_mib": mib, **result})
         print(rows[-1], flush=True)
-    syn._INVERSE_EXPORT_CHUNK_BYTES = default
+    syn._EXPORT_CHUNK_BYTES = default
     return rows
 
 
@@ -119,13 +157,27 @@ if __name__ == "__main__":
     results = {
         "device": torch.cuda.get_device_name(),
         "torch": torch.__version__,
-        "chunk_target_bytes": syn._INVERSE_EXPORT_CHUNK_BYTES,
-        "bytes_per_point_constant": syn._INVERSE_EXPORT_BYTES_PER_POINT,
+        "chunk_target_bytes": syn._EXPORT_CHUNK_BYTES,
+        "bytes_per_point_constant": syn._EXPORT_BYTES_PER_POINT,
         "warmups": WARMUPS,
         "repeats": REPEATS,
         "cases": [],
     }
-    if "--sweep" in sys.argv:
+    if "--forward" in sys.argv:
+        specs = [
+            ("2d-small-b1", (64, 64), 1, True, None, REPEATS),
+            ("2d-fusi-b64", (128, 128), 64, True, None, REPEATS),
+            ("3d-small-b1", (32, 32, 32), 1, False, None, REPEATS),
+            ("3d-small-b8", (32, 32, 32), 8, False, None, REPEATS),
+            ("3d-medium-b1", (96, 96, 96), 1, False, None, REPEATS),
+            ("3d-medium-b4", (96, 96, 96), 4, False, None, REPEATS),
+            ("3d-ald029-sized-fixed", ald, 1, False, um25, 3),
+        ]
+        for spec in specs:
+            row = bench_forward_case(*spec)
+            print(json.dumps(row), flush=True)
+            results["cases"].append(row)
+    elif "--sweep" in sys.argv:
         results["sweep"] = sweep("ald029-like", (288, 152, 222), ald, 1, um25)
     else:
         specs = [

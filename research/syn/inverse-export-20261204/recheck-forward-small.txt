@@ -1,0 +1,6 @@
+(32, 32, 32) batch 8 trial 0: reference 0.0016 s (min 0.0014), chunked 0.0016 s (min 0.0015)
+(32, 32, 32) batch 8 trial 1: reference 0.0016 s (min 0.0015), chunked 0.0016 s (min 0.0015)
+(96, 96, 96) batch 4 trial 0: reference 0.0164 s (min 0.0156), chunked 0.0161 s (min 0.0151)
+(96, 96, 96) batch 4 trial 1: reference 0.0161 s (min 0.0156), chunked 0.0153 s (min 0.0148)
+(96, 96, 96) batch 1 trial 0: reference 0.0067 s (min 0.0066), chunked 0.0067 s (min 0.0066)
+(96, 96, 96) batch 1 trial 1: reference 0.0067 s (min 0.0066), chunked 0.0067 s (min 0.0066)

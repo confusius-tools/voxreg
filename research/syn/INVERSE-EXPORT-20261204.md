@@ -1,4 +1,4 @@
-# Memory-bounded SyN inverse export
+# Memory-bounded SyN dense-field export
 
 ## Problem
 
@@ -25,17 +25,25 @@ voxel centres. The export now visits moving voxels in flat C-order chunks:
 `run_syn` preallocates one recording-wide host array for the inverse. Each batch
 writes into it, so the old host `np.concatenate` copy is gone too.
 
-Chunk policy (internal, no public argument):
-`_INVERSE_EXPORT_CHUNK_BYTES = 256 MiB` target working set and
-`_INVERSE_EXPORT_BYTES_PER_POINT = 240`. One chunk holds
+Chunk policy (internal, no public argument, shared by both exports):
+`_EXPORT_CHUNK_BYTES = 256 MiB` target working set and
+`_EXPORT_BYTES_PER_POINT = 240`. One chunk holds
 `target // (240 × batch)` voxels, at least one. Exports below the target take
 one chunk: this is the small-export fast path, with no extra device work. The
 same policy applies on CPU, where it also bounds RAM temporaries.
 
-The resident fixed-grid residual is an input and is not chunked. The forward
-export (`_build_world_field`, on the fixed grid) is unchanged. It still builds
-full-fixed-grid temporaries. ALD029 got past it, but a large fixed grid could
-hit the same limit.
+The resident fixed-grid residual is an input and is not chunked.
+
+### Forward export (follow-up)
+
+The forward export (`_build_world_field`, fixed world to moving world on the
+native fixed grid) had the same full-grid pattern. ALD029 got past it, but a
+fixed grid as large as its moving grid would not. It now uses the same chunk
+policy: chunks of the resident fixed indices and residual, the same affine and
+residual terms, and a copy into a preallocated host array. `run_syn` also
+preallocates the recording-wide forward array. Its per-point cost is lower than
+the inverse's because there is no query or `grid_sample`, so the shared
+240 B/point constant is conservative for it.
 
 ## FireANTs source check
 
@@ -44,8 +52,8 @@ Starting point: [SEMANTICS-20261112](SEMANTICS-20261112.md), which audited FireA
 (2026-09-13, "Update LICENSE to Apache (#110)"). A fresh clone on 2026-12-04
 showed that this is still upstream HEAD, with no commits since the earlier
 audit. A local checkout is at the same clean
-revision. That commit's LICENSE is Apache-2.0. The "restrictive license" wording
-in `research/syn/README.md` predates it.
+revision. That commit's LICENSE is Apache-2.0, replacing the earlier "FireANTs
+License 1.0"; `research/syn/README.md` now says so.
 
 These are unlike outputs and should not be compared directly:
 
@@ -91,12 +99,27 @@ residual parts separately so that neither term is zero. Results are in
 | 2D, batch 1 | 1×3×33×47 | 1 | 0 | yes |
 | 2D, batch 4, forced | 4×3×33×47 | 16 | 0 | yes |
 
+Forward export, same inputs (output on the fixed grid):
+
+| Case | Output | Chunks | Max abs difference (mm) | Bitwise |
+| --- | --- | ---: | ---: | --- |
+| 3D, batch 1 | 1×3×20×24×18 | 1 | 0 | yes |
+| 3D, batch 3 | 3×3×20×24×18 | 1 | 0 | yes |
+| 3D, batch 3, forced | 3×3×20×24×18 | 234 | 1.1e-16 | no |
+| 3D, batch 2, forced | 2×3×12×10×14 | 240 | 0 | yes |
+| 3D, batch 2, one voxel per chunk | 2×3×8×9×7 | 504 | 2.8e-17 | no |
+| 2D, batch 1 | 1×3×40×36 | 1 | 0 | yes |
+| 2D, batch 4, forced | 4×3×40×36 | 15 | 0 | yes |
+
+For the forward field the residual contribution reaches 0.10 to 0.15 mm and the
+affine contribution 0.16 to 0.82 mm.
+
 The residual contribution reaches 0.05 to 0.11 mm and the affine contribution
 reaches 0.19 to 0.92 mm. The single nonbitwise case differs by 5.6e-17 mm, which
 is consistent with a different cuBLAS kernel for a one-row matrix product.
 
-`tests/test_syn.py::test_syn_chunked_inverse_export_matches_single_chunk` checks
-this through `register` on CPU and CUDA, for planes and volumes. It uses a
+`tests/test_syn.py::test_syn_chunked_field_exports_match_single_chunk` checks
+both exports through `register` on CPU and CUDA, for planes and volumes. It uses a
 two-frame batch with different nonidentity seeds and forces one-voxel chunks.
 Two mutation checks were run: a wrong chunk destination fails it, and swapped
 unravelled axes fail the existing analytic inverse-recovery test.
@@ -129,6 +152,26 @@ already held about 9.6 GiB of CUDA memory. In the full-fixed-grid case,
 the 1.74 GiB residual stays resident, and the export adds only about 245 MiB.
 Peaks stay within the 256 MiB target. Allocating a new host array instead of
 writing into a preallocated one adds about 50 ms on the large grid.
+
+Forward export (`bench.py --forward`, `bench-forward.json`), output on the
+fixed grid:
+
+| Case | Output | Reference median / peak | Chunked median / peak |
+| --- | ---: | ---: | ---: |
+| 2D 64², batch 1 | <1 MiB | 1.3 ms / <1 MiB | 1.5 ms / <1 MiB |
+| 2D 128², batch 64 | 24 MiB | 3.3 ms / 96 MiB | 3.4 ms / 72 MiB |
+| 3D 32³, batch 1 | 0.75 MiB | 1.3 ms / 4 MiB | 1.3 ms / 3 MiB |
+| 3D 32³, batch 8 | 6 MiB | 2.0 ms / 25 MiB | 4.2 ms / 19 MiB |
+| 3D 96³, batch 1 | 20 MiB | 10.6 ms / 101 MiB | 11.3 ms / 81 MiB |
+| 3D 96³, batch 4 | 81 MiB | 20.6 ms / 348 MiB | 22.8 ms / 110 MiB |
+| Fixed 576×305×444 | 1.74 GiB | OOM | 0.70 s / 130 MiB |
+
+The 5-repeat small-case medians were noisy, with 32³ batch 8 seemingly twice as
+slow. `recheck_forward_small.py` repeats the three slowest-looking cases with 5
+warmups and 50 repeats, twice (`recheck-forward-small.txt`). Reference and
+chunked medians then agree: 1.6/1.6 ms for 32³ batch 8, 16.1–16.4/15.3–16.1 ms
+for 96³ batch 4, and 6.7/6.7 ms for 96³ batch 1. Peak memory is lower than
+before in every case because the old full-grid temporaries are gone.
 
 Chunk-target sweep (`bench-sweep.json`, ALD029 moving grid, batch 1). It was
 measured while the constant was still 200 B per point, so each target admits
