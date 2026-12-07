@@ -105,8 +105,8 @@ result = voxreg.register(
 | `fixed_mask`, `moving_mask` | Optional boolean ROI VoxelData in their own physical grids. Fixed mask is spatial-only; moving mask can be shared or per-frame with matching time labels. Masks restrict fitting at every stage and level. |
 | `moving_intensity_scaling`, `fixed_intensity_scaling` | Independent fitting-only transforms: `None` (default), `"log1p"`, `"sqrt"` or a positive finite power exponent. Fixed scaling applies only to an explicit fixed image. |
 | `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Optional lower/upper percentile pairs on the 0–100 scale, e.g. `(1, 99)`. Disabled by default; clip each image independently before intensity transforms. |
-| `metric` | Default `None` retains global squared NCC for linear models and local squared NCC for SyN. Explicit `"ncc"` selects global NCC, `"local_ncc"` selects SyN local NCC, and `"mi"` selects mutual information. |
-| `mi_bins`, `mi_sigma` | MI histogram bins (default `32`, range `2`–`256`) and Gaussian standard deviation in bin widths (default `0.5`, range `0.1`–`10`). |
+| `metric` | Default `None` retains global squared NCC for linear models and local squared NCC for SyN. `"ncc"` selects global NCC, `"local_ncc"` selects SyN local NCC, and `"mi"` selects Mattes mutual information for linear models. |
+| `mi_bins` | Mattes MI histogram bins, including padding (default `32`, range `5`–`256`). |
 | `resample_interpolation` | Final resampling of original intensities: `"linear"` (default), `"nearest"` or cubic `"bspline"`. Fitting always uses linear interpolation. |
 | `batch_size` | Eager fitting batch limit, chosen automatically inside workers for lazy calls. Lazy task sizes follow temporal source chunks independently; an explicit limit can be smaller than a chunk. |
 | `max_iterations` | Per-frame update limit at each level: an integer (default `100`) or one integer per level. Inspect diagnostics rather than assuming convergence. |
@@ -237,25 +237,23 @@ result = voxreg.register(
 )
 ```
 
-This fits rigid with MI and SyN with its default local NCC. Set shared
-`metric="mi"` to use MI at every stage, or override `metric`, `mi_bins` and
-`mi_sigma` in individual `Stage` specifications. Explicit `"local_ncc"` is
-available only for SyN and uses `syn_cc_radius`.
+This fits rigid with Mattes MI and SyN with its default local NCC. Set shared
+`metric="mi"` for a linear-only pipeline, or set `metric` and `mi_bins` per
+`Stage`. SyN requires `"ncc"`, `"local_ncc"`, or its default because Mattes MI
+only differentiates the moving image.
 
-MI uses Gaussian Parzen histograms with unit-sum memberships per sample. Each
-native fitting image is independently mapped from its min/max to `[0, 1]` after
-each image's intensity transform, before any pyramid smoothing. These ranges stay fixed during
-fitting and include intensities outside ROIs; outliers can compress useful contrast.
-Only supported ROI samples contribute to the joint histogram. Both SyN halfway
-images are differentiated. Spatial chunking and recomputation during backward
-bound bin-weight workspace; this does not bound full image/output storage.
+Mattes MI assigns fixed intensities to one bin (boxcar) and spreads moving
+intensities over up to four bins (cubic B-spline). Each native fitting image is
+mapped from its own min/max to `[0, 1]` after intensity preprocessing but before
+pyramid smoothing. Only supported ROI samples contribute to the histogram, but
+intensities outside the ROI still affect the range. Unlike ITK, which can derive
+ranges from masks or sampled regions, voxreg keeps these full-image ranges
+throughout fitting.
 
-`diagnostics.objective` and `RegistrationUpdate.objective` report **negative MI in nats**;
-lower is better. The diagnostics record bins, kernel width and range policy.
-SyN's `ncc_squared` remains a separate endpoint NCC check, regardless of the
-fitting metric. MI values are not comparable to NCC or across stages/levels.
-The estimator uses Gaussian kernels; it does not reproduce ANTs' Mattes values.
-Convergence settings and useful bins/bandwidths still need real-data qualification.
+`diagnostics.objective` and `RegistrationUpdate.objective` report **negative
+Mattes MI in nats**; lower is better. The diagnostics record bins, kernels and
+range policy. Scores are not interchangeable with the former Gaussian estimator
+or necessarily with ANTs/ITK under different preprocessing or sampling.
 
 ## ROI masks
 

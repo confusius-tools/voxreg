@@ -42,9 +42,9 @@ runner the job is skipped.
   statuses, batching and native-grid output resampling.
 - **Masks.** ITK physical-cell rounding against a world-cell oracle, masked global
   and local NCC, both SyN halfway pulls, per-frame motion masks and empty ROIs.
-- **Metrics.** MI against an independent NumPy density oracle with
-  finite-difference gradients through both images; global and local NCC against
-  naive references, including float32 local NCC under large intensity offsets.
+- **Metrics.** Mattes MI against ITK and an independent histogram oracle,
+  including moving-side finite differences; global and local NCC against naive
+  references, including float32 local NCC under large intensity offsets.
 - **Intensity conditioning.** log1p/power transforms and winsorization against
   independent NumPy calculations, across NCC/MI, every model, staged pyramids,
   masks, signed inputs, zeros, overflow and low contrast; native moments and output
@@ -136,10 +136,11 @@ comparator output is a reference, not truth.
   errors in weakly textured foreground, where CPU/CUDA differences also
   concentrate. RMS gates and visual alignment do not bound local error.
 - Float32 fitting loses precision that double export cannot recover.
-- Gaussian-Parzen MI is a distinct estimator from Mattes MI. Native min/max
-  ranges include intensities outside masks and can be affected by outliers.
-  Sparse ROIs or overly fine bins can give misleading histogram estimates. MI
-  bandwidth, convergence thresholds and performance need real-data qualification.
+- Mattes MI uses full native min/max ranges, unlike ITK's mask- or
+  sample-dependent ranges. Outliers, sparse ROIs and overly fine bins can lead to
+  misleading estimates. CUDA histogram reductions can differ at floating-point
+  roundoff scale. MI convergence thresholds and performance need real-data
+  qualification.
 - Initialization, overlap and budgets affect capture. The default convergence
   threshold was calibrated on rigid slices only. Benchmarks disable native
   metric-convergence stopping on every backend.

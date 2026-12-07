@@ -207,8 +207,9 @@ mathematically possible, not a reliable registration. Coverage is not confidence
 The metric boundary accepts moving/fixed samples and a shared boolean support
 mask, returning a per-frame differentiable loss and usability flag. Geometry,
 ROI construction, best-state selection, callbacks and stopping remain outside it.
-Defaults retain global NCC for linear models and local NCC for SyN; explicit
-global NCC and Gaussian-Parzen MI also operate on SyN's two halfway images.
+Defaults retain global NCC for linear models and local NCC for SyN. Explicit
+global NCC also operates on SyN's two halfway images. Mattes MI is linear-only:
+its fixed-image kernel has no usable derivative for the fixed halfway pull.
 
 MI maps each native fitting image's min/max to [0, 1] after its optional transform.
 These full-image ranges include values outside masks and are fixed before pyramid
@@ -216,27 +217,21 @@ smoothing. Native offset subtraction precedes division for high-offset double
 or integer images; an overflow-safe path handles opposite extreme intensities.
 Original image values and final interpolation are independent of this conditioning.
 
-Uniform bin centers span [0, 1]. For intensity u, memberships are proportional
-to exp(-0.5 * ((u * (bins - 1) - center) / sigma)^2), normalized over bins per
-sample. The joint distribution averages membership outer products only over
-valid samples; marginals come from the same joint. The loss is negative MI in
-natural logarithms. Nonconstant supported intensities are required on both sides.
-Finite-difference checks differentiate both images, including the halfway pulls.
+The histogram follows [ITK Mattes MI](https://docs.itk.org/projects/doxygen/en/stable/classitk_1_1MattesMutualInformationImageToImageMetricv4.html):
+for `B` bins the padded coordinate is `u * (B - 4) + 2`. The fixed boxcar
+assigns each sample to a single bin; the moving cubic B-spline weights four
+neighboring bins. The joint histogram counts only supported sample pairs and
+its marginals come from the same joint. The loss is negative MI in natural
+logarithms. Nonconstant supported intensities are required on both sides.
+The binning matches ITK for matched ranges and samples, not ITK's mask- or
+sample-dependent range selection or its image-gradient and optimizer policies.
 
-This implementation was written independently. Gaussian Parzen estimation is
-also described in [MONAI's MI documentation](https://docs.monai.io/en/stable/losses.html#globalmutualinformationloss).
-It differs from [ITK Mattes MI](https://docs.itk.org/projects/doxygen/en/stable/classitk_1_1MattesMutualInformationImageToImageMetric.html),
-which uses distinct fixed/moving B-spline kernels; values are not interchangeable.
-
-At most 4096 samples per spatial chunk and approximately 2^20 bin memberships
-per side are formed at once (at least one sample per frame). Non-reentrant
-checkpointing recomputes memberships during backward. Workspace scales with
-batch times bins squared plus chunked memberships, rather than voxels times bins;
-images, gradients and outputs still scale with voxel count. The estimator does
-not randomly subsample the ROI. Bins and sigma are bounded public controls.
-Objective units, estimator settings and range policy are recorded in diagnostics;
-SyN endpoint NCC remains an independent quality measure. Metric-specific stopping
-calibration, outlier handling and real-data performance remain qualification work.
+Histograms accumulate in spatial chunks of at most 4096 samples per frame.
+Each sample generates four joint-bin entries regardless of the number of bins;
+checkpointing recomputes those weights during backward. The estimator does not
+randomly subsample the ROI. Diagnostics record bins, kernels, range policy and
+objective units. Metric-specific stopping calibration, outlier handling and
+real-data performance remain qualification work.
 
 ## ROI masks
 

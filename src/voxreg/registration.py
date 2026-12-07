@@ -67,7 +67,6 @@ def register(
     fixed_winsorize_percentiles: Sequence[float] | None = None,
     metric: Literal["ncc", "local_ncc", "mi"] | None = None,
     mi_bins: int = 32,
-    mi_sigma: float = 0.5,
     resample_interpolation: Interpolation = "linear",
     return_transforms: bool = False,
     batch_size: int | None = None,
@@ -202,17 +201,13 @@ def register(
         Fitting objective. If not provided, linear models use global squared NCC
         and SyN uses rectangular local squared NCC. Explicit ncc selects global
         squared NCC for any model. local_ncc explicitly selects SyN local NCC.
-        mi selects Gaussian-Parzen mutual information.
-        MI independently maps each native fitting image's min/max to [0, 1]
-        after the respective intensity transform, before pyramid smoothing. Ranges include the
-        entire native image, including outside ROIs, and stay fixed during fitting.
-        Original intensities and final interpolation remain unchanged.
+        mi selects Mattes mutual information for translation, rigid and affine.
+        MI maps each native fitting image's min/max to [0, 1] after intensity
+        preprocessing and before pyramid smoothing. Ranges include intensities
+        outside ROIs and stay fixed during fitting. Original intensities and
+        final interpolation remain unchanged.
     mi_bins : int, default: 32
-        Histogram bins for MI, from 2 through 256, uniformly covering [0, 1].
-    mi_sigma : float, default: 0.5
-        MI Gaussian standard deviation in bin widths, from 0.1 through 10.
-        Bin memberships are normalized per sample. These are intensity kernels,
-        independent of image-pyramid and deformation smoothing.
+        Histogram bins for Mattes MI, from 5 through 256, including padding.
     resample_interpolation : {"linear", "nearest", "bspline"}, default: "linear"
         Final original-image resampling only; fitting always uses linear sampling.
         bspline uses prefiltered cubic B-splines with mirror boundaries in 2D and
@@ -480,7 +475,6 @@ def register(
         fixed_winsorize_percentiles=fixed_winsorize_percentiles,
         metric=metric,
         mi_bins=mi_bins,
-        mi_sigma=mi_sigma,
         resample_interpolation=resample_interpolation,
         return_transforms=return_transforms,
         batch_size=batch_size,
@@ -609,7 +603,6 @@ def run_stage(
     fixed_winsorize_percentiles = settings.fixed_winsorize_percentiles
     metric = settings.metric
     mi_bins = settings.mi_bins
-    mi_sigma = settings.mi_sigma
     resample_interpolation = settings.resample_interpolation
     return_transforms = settings.return_transforms
     batch_size = settings.batch_size
@@ -627,16 +620,19 @@ def run_stage(
     callback = settings.callback
     callback_interval = settings.callback_interval
     start = perf_counter()
-    validate_metric(metric, mi_bins, mi_sigma)
+    validate_metric(metric, mi_bins)
     if metric is None and transform == "syn":
         metric = "local_ncc"
     if metric == "local_ncc" and transform != "syn":
         raise ValueError(
             "metric=local_ncc requires transform=syn; its radius is syn_cc_radius."
         )
-    metric_function = (
-        None if metric in (None, "local_ncc") else Metric(metric, mi_bins, mi_sigma)
-    )
+    if metric == "mi" and transform == "syn":
+        raise ValueError(
+            "metric=mi is not supported for SyN: Mattes MI only differentiates the moving image. "
+            "Use ncc or local_ncc for the SyN stage."
+        )
+    metric_function = None if metric in (None, "local_ncc") else Metric(metric, mi_bins)
     from voxreg.pyramid import validate_schedule
 
     factors, sigmas, budgets = validate_schedule(

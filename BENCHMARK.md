@@ -200,6 +200,41 @@ versions, host, power boundaries, actual batches, failures and phase logs are
 recorded. A changed preparation/measurement policy requires new results, not
 relabeling existing measurements.
 
+## Mattes versus Gaussian MI diagnostic
+
+A same-host comparison against the Gaussian MI implementation at `2453670`
+used 32 bins, 200 updates without early stopping, identity initialization and one
+resolution. The CPU (Core Ultra 9 275HX) used eight threads; the RTX 5080 Laptop
+GPU used TF32 off. The planar workload used the standard phantom and seven fits
+in an eight-frame recording (batch size four). Volume pairs used batch size one.
+Except for the same-contrast control, moving intensities were squared. The fUS
+case used rat75 slice 32, frame 220, with a known applied rigid warp; it does not
+establish accuracy on native motion or across modalities.
+
+Each cell is **Gaussian → Mattes**. Accuracy is the worst fitted-frame physical
+pull RMS in minimum-spacing voxels; CPU and CUDA RMS agree at the shown
+precision. Timings are five-call medians, except for the full-size CUDA spot
+checks, which are one call each.
+
+| Workload | Pull RMS (voxels) | CPU (s) | CUDA (s) |
+| --- | ---: | ---: | ---: |
+| Planar rigid, same contrast | 0.023 → 0.027 | 13.59 → 3.27 | 1.97 → 2.25 |
+| Planar rigid, squared contrast | 0.027 → 0.027 | 13.94 → 3.46 | 2.19 → 2.70 |
+| Planar affine, squared contrast | 0.218 → 0.168 | 14.81 → 3.90 | 2.21 → 2.83 |
+| Reduced 3D rigid (40 × 75 × 40) | 0.115 → 0.120 | 13.02 → 5.97 | 3.12 → 5.63 |
+| Reduced 3D affine (40 × 75 × 40) | 0.892 → 1.041 | 12.57 → 5.61 | 3.54 → 5.11 |
+| Warped fUS slice, rigid | 0.074 → 0.062 | 1.70 → 0.97 | 0.90 → 0.96 |
+| Full-size 3D rigid (80 × 150 × 80) | 0.048 → 0.073 | — | 26.19 → 36.70 (one call) |
+| Full-size 3D affine (80 × 150 × 80) | 0.957 → 1.090 | — | 26.05 → 40.14 (one call) |
+
+Mattes was 1.75–4.16× as fast on CPU, but took 7–81% longer on CUDA in the
+five-call cases. Peak Torch-allocated VRAM fell by 9 MiB for the planar
+recording and was unchanged for the volume pairs. Both estimators passed the
+0.30-voxel gate except on 3D affine. In that case both made the pull less
+accurate than the identity seed (0.840 reduced, 0.883 full-size), and Mattes
+made it worse than Gaussian at both sizes. These comparisons do not qualify
+other optimizer settings or replace the standard NCC benchmark.
+
 ## Lazy streaming benchmark
 
 Lazy mode is voxreg-only rigid registration or known-map resampling, not SyN or

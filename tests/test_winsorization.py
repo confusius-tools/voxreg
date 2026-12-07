@@ -6,14 +6,23 @@ import torch
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
 
-from voxreg import position_to_world, register, resample
+from voxreg import Stage, position_to_world, register, resample
 
 
 @pytest.mark.parametrize("planar", [True, False])
 @pytest.mark.parametrize(
-    "model", ["translation", "rigid", "affine", "syn", ("rigid", "syn")]
+    "metric,model",
+    [
+        (metric, model)
+        for metric in ("ncc", "mi")
+        for model in ("translation", "rigid", "affine")
+    ]
+    + [
+        ("ncc", "syn"),
+        ("ncc", ("rigid", "syn")),
+        ("mi", ("rigid", Stage("syn", metric="ncc"))),
+    ],
 )
-@pytest.mark.parametrize("metric", ["ncc", "mi"])
 @pytest.mark.parametrize("sides", ["both", "moving", "fixed"])
 def test_winsorization_matches_numpy_before_transforms_and_pyramids(
     linear_pair_factory, planar, model, metric, device, sides
@@ -60,17 +69,19 @@ def test_winsorization_matches_numpy_before_transforms_and_pyramids(
     )
     expected = register(clipped_moving, clipped_fixed, **options)
     assert "forward" in result and "forward" in expected
+    # CUDA histogram atomics accumulate floating-point weights in arbitrary order.
+    atomic_histogram = metric == "mi" and device == "cuda"
     assert_allclose(
         result["forward"].to_dataset()["transform"],
         expected["forward"].to_dataset()["transform"],
         rtol=0,
-        atol=1e-11,
+        atol=1e-5 if atomic_histogram else 1e-11,
     )
     assert_allclose(
         result["diagnostics"].to_dataset().objective,
         expected["diagnostics"].to_dataset().objective,
         rtol=0,
-        atol=1e-6,
+        atol=1e-5 if atomic_histogram else 1e-6,
     )
     native, valid = resample(
         moving, fixed, result["forward"].to_dataset()["transform"], device=device
@@ -95,7 +106,10 @@ def test_winsorization_matches_numpy_before_transforms_and_pyramids(
             strict=True,
         ):
             assert_allclose(
-                actual_stage.objective, expected_stage.objective, rtol=0, atol=1e-6
+                actual_stage.objective,
+                expected_stage.objective,
+                rtol=0,
+                atol=1e-5 if atomic_histogram else 1e-6,
             )
 
 

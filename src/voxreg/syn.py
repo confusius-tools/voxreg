@@ -1218,8 +1218,6 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
             "metric": (
                 "negative squared local NCC"
                 if metric_function is None
-                else "negative mutual information"
-                if metric_function.name == "mi"
                 else "negative squared global NCC"
             ),
             "cc_radius": radius,
@@ -1230,14 +1228,6 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
             "inverse_error_note": "sampled inverse is approximate; two-sided residual is reported, not forced to zero",
         },
     )
-    if metric_function is not None and metric_function.name == "mi":
-        diagnostics.attrs.update(
-            mi_bins=metric_function.bins,
-            mi_sigma_bin_widths=metric_function.sigma,
-            mi_kernel="gaussian",
-            objective_units="nats",
-            mi_range="native per-image min/max mapped to [0, 1] before pyramid smoothing",
-        )
     if metric_overlaps:
         diagnostics["roi_valid_fraction"] = (
             "time",

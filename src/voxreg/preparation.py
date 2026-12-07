@@ -49,7 +49,6 @@ class RegistrationSettings:
     fixed_winsorize_percentiles: Sequence[float] | None = None
     metric: Literal["ncc", "local_ncc", "mi"] | None = None
     mi_bins: int = 32
-    mi_sigma: float = 0.5
     resample_interpolation: Interpolation = "linear"
     return_transforms: bool = False
     batch_size: int | None = None

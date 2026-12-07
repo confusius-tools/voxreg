@@ -487,7 +487,6 @@ def run_linear(
     callback = settings.callback
     callback_interval = settings.callback_interval
     mi_bins = settings.mi_bins
-    mi_sigma = settings.mi_sigma
     moving_mask = settings.moving_mask
     progress = settings.progress
     return_transforms = settings.return_transforms
@@ -786,15 +785,14 @@ def run_linear(
     diagnostics.attrs["device"] = device
     diagnostics.attrs["batch_size"] = batch_size
     diagnostics.attrs["metric"] = (
-        "negative mutual information"
+        "negative Mattes mutual information"
         if metric == "mi"
         else "negative squared global NCC"
     )
     if metric == "mi":
         diagnostics.attrs.update(
             mi_bins=mi_bins,
-            mi_sigma_bin_widths=mi_sigma,
-            mi_kernel="gaussian",
+            mi_kernel="fixed boxcar, moving cubic B-spline",
             objective_units="nats",
             mi_range="native per-image min/max mapped to [0, 1] before pyramid smoothing",
         )

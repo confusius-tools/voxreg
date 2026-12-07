@@ -615,7 +615,7 @@ def _diagnostics(
             data[name] = ("level", np.asarray(values))
         data.smoothing_sigma.attrs["units"] = "mm"
     metric = (
-        "mutual information"
+        "Mattes mutual information"
         if settings.metric == "mi"
         else "squared local NCC"
         if model == "syn" and settings.metric != "ncc"
@@ -654,8 +654,7 @@ def _diagnostics(
     if settings.metric == "mi":
         data.attrs.update(
             mi_bins=settings.mi_bins,
-            mi_sigma_bin_widths=settings.mi_sigma,
-            mi_kernel="gaussian",
+            mi_kernel="fixed boxcar, moving cubic B-spline",
             objective_units="nats",
             mi_range="native per-image min/max mapped to [0, 1] before pyramid smoothing",
         )
