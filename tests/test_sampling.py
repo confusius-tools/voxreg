@@ -227,6 +227,18 @@ def test_float32_ncc_identical_odd_sized_frames(device):
     assert torch.equal(gradient, gradient[:1].expand_as(gradient))
 
 
+def test_float32_ncc_of_affine_intensity_copies_is_at_most_one(device):
+    fixed = torch.linspace(0, 6, 25 * 29, device=device).reshape(25, 29).sin()
+    moved = torch.stack(
+        [fixed * scale + offset for scale in (1, 3) for offset in (0, 1e-3, 0.5, 7)]
+    )
+    loss, meaningful = compute_global_ncc(
+        moved, fixed, torch.ones_like(moved, dtype=torch.bool)
+    )
+    assert meaningful.all()
+    assert (loss >= -1).all() and (loss < -0.999).all()
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_ncc_follows_fitting_tensor_precision(device, dtype):
     values = torch.arange(24, dtype=dtype, device=device).reshape(2, 3, 4) / 24

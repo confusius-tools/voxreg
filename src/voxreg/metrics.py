@@ -222,7 +222,9 @@ def compute_global_ncc(
     safe_denominator = torch.where(
         meaningful, denominator, torch.ones_like(denominator)
     )
-    loss = -(x * y).sum(dim=axes).square() / safe_denominator
+    # Float32 rounding can push near-identical frames above 1, letting the optimizer
+    # accept a noise-sized "improvement" away from an exact alignment.
+    loss = -((x * y).sum(dim=axes).square() / safe_denominator).clamp(max=1)
     return torch.where(meaningful, loss, torch.zeros_like(loss)), meaningful
 
 
