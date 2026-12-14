@@ -290,15 +290,19 @@ def compute_local_ncc(moving, fixed, valid, radius):
     x, y = moving.to(dtype), fixed.to(dtype)
     w = valid.to(dtype)
     axes = tuple(range(1, x.ndim))
-    # Correlation is shift-invariant; removing each frame's masked mean keeps the
-    # raw window moments below from cancelling for large intensity offsets.
-    # Float64 means make the float32 offsets independent of batch composition.
+    # Correlation is shift-invariant; removing each frame's masked minimum keeps the
+    # raw window moments below from cancelling for large intensity offsets. The
+    # minimum, unlike the mean, keeps flat backgrounds near zero: mean-centering
+    # left their windows at the float32 usability threshold, so batch-dependent
+    # kernel rounding changed SyN results. An exact minimum is batch-independent.
     with torch.no_grad():
-        weights = valid.double()
-        support = weights.sum(dim=axes, keepdim=True).clamp_min(1)
-        x_mean = (weights * x.double()).sum(dim=axes, keepdim=True) / support
-        y_mean = (weights * y.double()).sum(dim=axes, keepdim=True) / support
-    x, y = x - x_mean.to(dtype), y - y_mean.to(dtype)
+        x_floor, y_floor = (
+            torch.where(valid, v, torch.inf)
+            .amin(dim=axes, keepdim=True)
+            .nan_to_num(posinf=0.0)
+            for v in (x, y)
+        )
+    x, y = x - x_floor, y - y_floor
     stats = _sum_neighborhoods(
         torch.stack((w, w * x, w * y, w * x * x, w * y * y, w * x * y), dim=1), radius
     )
