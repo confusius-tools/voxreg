@@ -14,22 +14,12 @@ hide:
 
 <p class="hero-tagline">Batched physical-space image registration with PyTorch and VoxelData arrays.</p>
 
-<div class="hero-badges">
-  <a href="https://pypi.org/project/voxreg/" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/pypi/v/voxreg?style=flat-square&color=d93a54&label=PyPI" alt="PyPI version">
-  </a>
-  <a href="https://pypi.org/project/voxreg/" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/pypi/pyversions/voxreg?style=flat-square&color=0099e5&logo=python&logoColor=white" alt="Python versions">
-  </a>
-  <a href="https://github.com/confusius-tools/voxreg/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/github/license/confusius-tools/voxreg?style=flat-square&color=3ad9a4" alt="License">
-  </a>
-  <a href="https://doi.org/10.64898/2026.10.27.762250" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/badge/DOI-10.64898%2F2026.10.27.762250-8b7ff7?style=flat-square" alt="ConfUSIus preprint DOI">
-  </a>
-  <a href="https://discord.gg/mZd87tgmy2" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord">
-  </a>
+<div class="hero-badges" markdown="span">
+[![PyPI version](https://img.shields.io/pypi/v/voxreg?style=flat-square&color=d93a54&label=PyPI)](https://pypi.org/project/voxreg/){ target="_blank" rel="noopener noreferrer" }
+[![Python versions](https://img.shields.io/pypi/pyversions/voxreg?style=flat-square&color=0099e5&logo=python&logoColor=white)](https://pypi.org/project/voxreg/){ target="_blank" rel="noopener noreferrer" }
+[![License](https://img.shields.io/github/license/confusius-tools/voxreg?style=flat-square&color=3ad9a4)](https://github.com/confusius-tools/voxreg/blob/main/LICENSE){ target="_blank" rel="noopener noreferrer" }
+[![ConfUSIus preprint DOI](https://img.shields.io/badge/DOI-10.64898%2F2026.10.27.762250-8b7ff7?style=flat-square)](https://doi.org/10.64898/2026.10.27.762250){ target="_blank" rel="noopener noreferrer" }
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/mZd87tgmy2){ target="_blank" rel="noopener noreferrer" }
 </div>
 
 </div>
