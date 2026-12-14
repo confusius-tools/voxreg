@@ -5,6 +5,7 @@ description = "Batched physical-space image registration using xarray-based Voxe
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
+authors = [{ name = "Samuel Le Meur-Diebolt" }]
 requires-python = ">=3.12,<3.15"
 classifiers = [
     "Development Status :: 3 - Alpha",
