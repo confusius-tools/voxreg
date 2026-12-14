@@ -4,9 +4,10 @@ Open work only; completed items live in the Git history. Work one item at a time
 then stop for review and a separate commit.
 
 - **Rerun the benchmark matrix.** The fixed-200 run at `9107b0e` passes every
-  voxreg case, including 3D SyN on CPU and CUDA. Rerun it at the current revision,
-  since local NCC centering, batch compaction and nearest-tie handling changed
-  float32 trajectories at roundoff level. [Latest results](PERFORMANCE.md#coruscant-fixed-200-run)
+  voxreg case, including 3D SyN on CPU and CUDA. Rerun it at the current revision:
+  Mattes MI replaced Gaussian MI, SyN export and finished-frame work changed, and
+  the NCC fixes changed float32 trajectories at roundoff level. Update the memory
+  and speed items below from the new results. [Latest results](PERFORMANCE.md#coruscant-fixed-200-run)
 - **CPU 3D+t SyN memory.** The 100-frame CPU recording peaks at 22 GiB, about
   twice FireANTs. Measure how much comes from resident float64 exports versus
   fitting batches before changing either.
