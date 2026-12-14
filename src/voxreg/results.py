@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import TypeAlias
 
 import numpy as np
 import numpy.typing as npt
@@ -126,7 +125,7 @@ class RegistrationUpdate:
         return self._load_images()
 
 
-ResidentCallback: TypeAlias = Callable[
+type ResidentCallback = Callable[
     [
         torch.Tensor,
         torch.Tensor,

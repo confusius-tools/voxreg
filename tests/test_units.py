@@ -6,7 +6,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference, sample_mixed
 from registration_options import RegistrationOptions
-from voxeldata import attach_voxel_to_world_index
+from voxeldata import assign_index
 
 from voxreg import position_to_world, register, resample
 
@@ -16,7 +16,7 @@ SCALES = {"mm": 1, "m": 1000, "cm": 10, "um": 1e-3, "µm": 1e-3, "nm": 1e-6}
 def _in_units(data, units):
     affine = data.xindexes["z"].voxel_to_world.copy()
     affine[:3] /= SCALES[units]
-    return attach_voxel_to_world_index(data, affine, units=units)
+    return assign_index(data, affine, units=units)
 
 
 @pytest.mark.parametrize("unit", SCALES)
@@ -175,7 +175,7 @@ def test_fields_separate_grid_units_and_displacement_units(
     xr.testing.assert_identical(field, saved)
     shifted = field.assign_coords(i=field.i + 1)
     affine = shifted.xindexes["z"].voxel_to_world.copy()
-    shifted = attach_voxel_to_world_index(shifted, affine, units="um")
+    shifted = assign_index(shifted, affine, units="um")
     with pytest.raises(ValueError, match="reference grid"):
         resample(moving, fixed, shifted)
 
@@ -183,9 +183,7 @@ def test_fields_separate_grid_units_and_displacement_units(
 @pytest.mark.parametrize("units", ["s", "voxels", "unknown"])
 def test_unknown_or_non_length_units_rejected(linear_pair_factory, units):
     fixed, moving, _ = linear_pair_factory(True, "rigid")
-    invalid = attach_voxel_to_world_index(
-        moving, moving.xindexes["z"].voxel_to_world, units=units
-    )
+    invalid = assign_index(moving, moving.xindexes["z"].voxel_to_world, units=units)
     with pytest.raises(ValueError, match="length unit"):
         register(invalid, fixed, progress=False)
     with pytest.raises(ValueError, match="length unit"):
@@ -195,9 +193,7 @@ def test_unknown_or_non_length_units_rejected(linear_pair_factory, units):
 def test_same_numeric_affine_with_different_units_is_not_same_grid(linear_pair_factory):
     fixed, moving, _ = linear_pair_factory(True, "rigid")
     # Relabel without rescaling: this is a physically different slice placement.
-    invalid = attach_voxel_to_world_index(
-        moving, moving.xindexes["z"].voxel_to_world, units="m"
-    )
+    invalid = assign_index(moving, moving.xindexes["z"].voxel_to_world, units="m")
     with pytest.raises(ValueError, match="Noncoplanar"):
         register(invalid, fixed, progress=False)
 
@@ -209,7 +205,7 @@ def test_unit_conversion_preserves_large_origin_fit(linear_pair_factory, planar)
     for data in (fixed, moving):
         affine = data.xindexes["z"].voxel_to_world.copy()
         affine[:3, 3] += [1e8, -2e8, 3e8]
-        relocated.append(attach_voxel_to_world_index(data, affine, units="mm"))
+        relocated.append(assign_index(data, affine, units="mm"))
     fixed, moving = relocated
     options: RegistrationOptions = {
         "max_iterations": 3,

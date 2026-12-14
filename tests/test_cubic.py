@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
 from registration_options import RegistrationOptions
 from scipy.ndimage import map_coordinates
-from voxeldata import attach_voxel_to_world_index, create_voxeldata
+from voxeldata import assign_index, create_voxeldata
 
 from voxreg import position_to_world, register, resample
 
@@ -356,7 +356,7 @@ def test_cubic_strided_reversed_grid_with_native_units(linear_pair_factory):
     moving = moving.isel(j=slice(None, None, -1), i=slice(None, None, 2))
     native = moving.xindexes["z"].voxel_to_world.copy()
     native[:3] *= 1000
-    native_moving = attach_voxel_to_world_index(moving, native, units="um")
+    native_moving = assign_index(moving, native, units="um")
     actual, valid = resample(native_moving, fixed, truth, interpolation="bspline")
     assert_allclose(
         actual, _oracle(moving, fixed, truth, valid.values), rtol=0, atol=1e-10

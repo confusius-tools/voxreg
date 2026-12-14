@@ -48,7 +48,12 @@ uv sync              # install dependencies
 just test            # run tests
 just test-verbose    # run tests with verbose output
 just pre-commit      # ruff check/format, ty, codespell, numpydoc-validation
+just docs            # build the documentation (zensical, strict)
+just serve-docs      # serve the documentation locally
 ```
+
+The API reference in `docs/api/` documents only the exports in `voxreg.__all__`;
+update it when that list changes.
 
 Run a single test: `uv run pytest path/to/test_file.py::TestClass::test_method`.
 

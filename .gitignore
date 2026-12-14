@@ -18,3 +18,7 @@ artifacts/
 # Local TLS certificates and private keys.
 *.crt
 *.key
+
+# Documentation
+site/
+.cache/

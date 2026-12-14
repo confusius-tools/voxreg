@@ -5,12 +5,11 @@ description = "Batched physical-space image registration using xarray-based Voxe
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-requires-python = ">=3.11,<3.15"
+requires-python = ">=3.12,<3.15"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -28,11 +27,12 @@ dependencies = [
     "rich>=14.2.0",
     "scipy>=1.16.3",
     "torch>=2.14.1",
-    "voxeldata[io]>=0.0.11",
+    "voxeldata[io]>=0.0.16",
     "xarray>=2026.9.0",
 ]
 
 [project.urls]
+Documentation = "https://confusius.tools/voxreg/"
 Repository = "https://github.com/confusius-tools/voxreg"
 Issues = "https://github.com/confusius-tools/voxreg/issues"
 
@@ -59,8 +59,17 @@ dev = [
     "ruff>=0.17.3",
     "ty>=0.0.95,<0.1.0",
 ]
+docs = [
+    "mike",
+    "mkdocstrings[python]>=1.0.4",
+    "zensical>=0.0.67",
+]
+
+[tool.uv]
+default-groups = ["dev", "docs"]
 
 [tool.uv.sources]
+mike = { git = "https://github.com/squidfunk/mike.git" }
 fireants = { url = "https://github.com/rohitrango/FireANTs/archive/f8a9cc259ab9113fc43bd99797000fa8fc34eb59.tar.gz" }
 
 [tool.numpydoc_validation]

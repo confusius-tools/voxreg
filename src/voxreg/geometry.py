@@ -119,7 +119,7 @@ def validate_registration_geometry(data: xr.DataArray) -> None:
         coordinates[dim] = values
     # Detect coordinate reassignment without inspecting VoxelData transform internals.
     expected = VoxelToWorldIndex.from_affine(
-        coordinates, matrix, units=index.units, named_affines=index.named_affines
+        coordinates, matrix, units=index.units, transforms=index.named_transforms
     )
     if not index.equals(expected):
         raise ValueError(

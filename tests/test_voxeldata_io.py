@@ -22,7 +22,9 @@ def test_registration_tree_roundtrip(
 
     data, _, _ = recording_factory(oblique=True, strided=True)
     data = data.isel(j=slice(0, 16), i=slice(0, 18))
-    iq = (data.astype(np.complex64) + np.complex64(1j)).vd.set_affine("lab", np.eye(4))
+    iq = (data.astype(np.complex64) + np.complex64(1j)).vd.assign_transforms(
+        lab=np.eye(4)
+    )
     fixed = abs(iq.isel(time=0, drop=True).isel(j=slice(1, 15), i=slice(1, 17)))
     options: RegistrationOptions = {
         "device": "cpu",
@@ -96,7 +98,7 @@ def test_registration_tree_roundtrip(
                     ),
                     position_to_world(fixed if key != "inverse/transform" else data),
                 )
-                assert_array_equal(actual.vd.affines["lab"], np.eye(4))
+                assert_array_equal(actual.vd.transforms["lab"], np.eye(4))
         sampled, valid = resample(
             abs(iq), fixed, stored["forward"].to_dataset()["transform"], device="cpu"
         )

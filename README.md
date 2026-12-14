@@ -17,7 +17,7 @@ Batched physical-space image registration with **PyTorch** and
 
 ## Installation
 
-Requires **Python 3.11–3.14**.
+Requires **Python 3.12–3.14**.
 
 ```bash
 pip install voxreg

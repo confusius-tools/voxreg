@@ -14,7 +14,7 @@ from importlib.metadata import version
 from pathlib import Path
 from statistics import median
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 from _benchmark_syn_reference import REFERENCE
 
@@ -27,10 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = "voxreg-cpu-history-v1"
 """Identifies comparable workload definitions in saved reports."""
 
-Result = TypeVar("Result")
 
-
-def measure(
+def measure[Result](
     call: Callable[[], Result],
     repeats: int,
     validate: Callable[[Result], None] | None = None,

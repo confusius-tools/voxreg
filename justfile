@@ -6,6 +6,24 @@ set windows-shell := ["pwsh.exe", "-c"]
     echo ""
     just --list
 
+# Build documentation.
+docs:
+    uv run zensical build --strict
+
+# Serve documentation locally for development.
+serve-docs:
+    uv run zensical serve
+
+# Clean documentation build artifacts.
+[unix]
+clean-docs:
+    rm -rf site/
+
+# Clean documentation build artifacts.
+[windows]
+clean-docs:
+    if (Test-Path site) { Remove-Item -Recurse -Force site }
+
 # Run all tests.
 test:
     uv run pytest tests/
@@ -58,6 +76,9 @@ benchmark-report output +results:
     uv run --extra benchmarks python benchmarks/benchmark_report.py --output "$@"
 
 # Aliases
+alias d := docs
+alias cd := clean-docs
+alias sd := serve-docs
 alias t := test
 alias tv := test-verbose
 alias pc := pre-commit

@@ -1,6 +1,6 @@
 """Dynamic keyword bundles for parameterized public-API tests."""
 
-from typing import Any, TypeAlias
+from typing import Any
 
 # Parametrized tests also supply deliberately invalid keyword values.
-RegistrationOptions: TypeAlias = dict[str, Any]
+type RegistrationOptions = dict[str, Any]

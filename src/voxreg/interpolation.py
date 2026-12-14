@@ -3,13 +3,13 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import product
-from typing import Literal, TypeAlias
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
 import torch
 
-Interpolation: TypeAlias = Literal["linear", "nearest", "bspline"]
+type Interpolation = Literal["linear", "nearest", "bspline"]
 """Supported final-image interpolation methods; fitting remains linear."""
 
 
