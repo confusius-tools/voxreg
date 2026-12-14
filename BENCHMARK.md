@@ -237,10 +237,14 @@ other optimizer settings or replace the standard NCC benchmark.
 
 ## Lazy streaming benchmark
 
-Lazy mode is voxreg-only rigid registration or known-map resampling, not SyN or
-cross-backend rankings. Seeded float32 volumes are staged incrementally into
-uncompressed one-volume Zarr blocks. A 16-pose cycle bounds preparation memory;
-every frame is still processed. Sizes are explicitly opt-in:
+Lazy mode is voxreg-only rigid or SyN registration, or known rigid-map
+resampling, not cross-backend rankings. Seeded float32 volumes are staged
+incrementally into uncompressed one-volume Zarr blocks. A 16-pose cycle bounds
+preparation memory; every frame is still processed. `--model syn` stages the
+resident benchmark's textured phantom under its analytic warp, fits SyN with the
+same defaults, and stores float64 forward/inverse displacement fields. Its result
+store is about 13.5 times the input size, and fitting is far slower than rigid,
+so choose sizes accordingly. Sizes are explicitly opt-in:
 
 ```bash
 # Eight-frame diagnostic smoke case; no ANTs environment required.
@@ -250,6 +254,7 @@ just benchmark-resample artifacts/lazy-smoke --lazy --devices cpu --runs 1
 # Use cpu instead, or omit --devices to run both CPU and CUDA.
 just benchmark-register artifacts/lazy-register --lazy --size-gib 1 4 --devices cuda
 just benchmark-resample artifacts/lazy-resample --lazy --size-gib 1 4 --devices cuda
+just benchmark-register artifacts/lazy-syn --lazy --model syn --size-gib 1 4 --devices cuda
 ```
 
 Sized inputs default to **128 MiB** temporal chunks, aligned to whole volumes;

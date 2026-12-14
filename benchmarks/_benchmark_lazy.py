@@ -28,6 +28,7 @@ import torch
 import xarray as xr
 import zarr
 from _benchmark_cache import evict_input_cache
+from _benchmark_data import _phantom, _truth
 from _benchmark_resample_io import sample_center_support
 from distributed import Client, LocalCluster, get_task_stream
 from scipy.ndimage import map_coordinates
@@ -68,6 +69,22 @@ def write_json(path: Path, value: Any) -> None:
     temporary.replace(path)
 
 
+def motion_amplitude(frame: int) -> float:
+    """Return the known motion amplitude of a recording frame.
+
+    Parameters
+    ----------
+    frame : int
+        Absolute recording frame, with frame zero exactly identity.
+
+    Returns
+    -------
+    float
+        Zero for frame zero, otherwise a 16-frame cycle between 0.6 and 1.
+    """
+    return 0.8 + 0.2 * np.sin(2 * np.pi * frame / 16) if frame else 0.0
+
+
 def truth_matrix(frame: int, shape: tuple[int, ...]) -> np.ndarray:
     """Define a known rigid pull independent of registration code.
 
@@ -85,7 +102,7 @@ def truth_matrix(frame: int, shape: tuple[int, ...]) -> np.ndarray:
     """
     matrix = np.eye(4)
     if frame:
-        amplitude = 0.8 + 0.2 * np.sin(2 * np.pi * frame / 16)
+        amplitude = motion_amplitude(frame)
         vector = np.array([0.012, 0, 0] if shape[0] == 1 else [0.008, -0.01, 0.006])
         matrix[:3, :3] = Rotation.from_rotvec(amplitude * vector).as_matrix()
         matrix[:3, 3] = amplitude * SPACING * [0 if shape[0] == 1 else 0.8, -1.2, 1.5]
@@ -128,7 +145,7 @@ def phantom(shape: tuple[int, ...], affine: np.ndarray, pull: np.ndarray) -> np.
 
 
 def stage_inputs(
-    directory: Path, shape: tuple[int, ...], frames: int
+    directory: Path, shape: tuple[int, ...], frames: int, model: str = "rigid"
 ) -> dict[str, Any]:
     """Write real uncompressed Zarr files with bounded synthetic preparation.
 
@@ -140,6 +157,9 @@ def stage_inputs(
         Native volume shape.
     frames : int
         Number of independently fitted recording frames.
+    model : {"rigid", "syn"}, default: "rigid"
+        Known motion: rigid matrices, or the resident benchmark's analytic warp
+        and textured phantom. SyN inputs store no matrices.
 
     Returns
     -------
@@ -164,19 +184,20 @@ def stage_inputs(
         voxel_to_world_units="mm",
         units="synthetic power",
     )
-    matrices = group.create_array(
-        "matrix",
-        shape=(frames, 4, 4),
-        chunks=(1, 4, 4),
-        dtype="float64",
-        compressor=None,
-        fill_value=None,
-    )
-    matrices.attrs.update(
-        _ARRAY_DIMENSIONS=["time", "world_out", "world_in"],
-        spatial_units="mm",
-        convention="fixed-world-to-moving-world pull",
-    )
+    if model == "rigid":
+        matrices = group.create_array(
+            "matrix",
+            shape=(frames, 4, 4),
+            chunks=(1, 4, 4),
+            dtype="float64",
+            compressor=None,
+            fill_value=None,
+        )
+        matrices.attrs.update(
+            _ARRAY_DIMENSIONS=["time", "world_out", "world_in"],
+            spatial_units="mm",
+            convention="fixed-world-to-moving-world pull",
+        )
     for dim, values in (
         ("time", np.arange(frames) * 0.1),
         ("k", np.arange(shape[0])),
@@ -191,16 +212,28 @@ def stage_inputs(
         coordinate.attrs["_ARRAY_DIMENSIONS"] = [dim]
     digest = hashlib.sha256()
     cache: dict[int, np.ndarray] = {}
+    points = (
+        affine
+        @ np.vstack((np.indices(shape).reshape(3, -1), np.ones((1, math.prod(shape)))))
+    )[:3]
     for frame in range(frames):
         key = frame % 16 if frame else -1
         matrix = truth_matrix(frame, shape)
         if key not in cache:
-            cache[key] = phantom(shape, affine, matrix)
+            cache[key] = (
+                _phantom(
+                    _truth(points, motion_amplitude(frame), "syn", shape, inverse=True),
+                    shape,
+                )
+                if model == "syn"
+                else phantom(shape, affine, matrix)
+            )
         values = cache[key]
         image[frame] = values
-        matrices[frame] = matrix
         digest.update(values.tobytes())
-        digest.update(matrix.tobytes())
+        if model == "rigid":
+            matrices[frame] = matrix
+            digest.update(matrix.tobytes())
     fixed = create_voxeldata(cache[-1], dims=("k", "j", "i"), voxel_to_world=affine)
     fixed.drop_vars(["z", "y", "x"]).assign_attrs(
         voxel_to_world=affine.tolist(), voxel_to_world_units="mm"
@@ -211,6 +244,7 @@ def stage_inputs(
         encoding={"image": {"compressors": None}},
     )
     metadata = {
+        "model": model,
         "shape": list(shape),
         "frames": frames,
         "affine": affine.tolist(),
@@ -271,7 +305,7 @@ def configure_worker(config: dict[str, Any]) -> dict[str, Any]:
     batch = (
         config.get("effective_batch_size")
         or config["batch_size"]
-        or choose_batch_size(moving, fixed, "rigid", config["device"])
+        or choose_batch_size(moving, fixed, config["model"], config["device"])
     )
     result = {
         "batch_size": min(batch, config["chunk_frames"]),
@@ -373,7 +407,7 @@ def execute(config: dict[str, Any], output: Path) -> None:
         result = register(
             moving,
             fixed,
-            transform="rigid",
+            transform=config["model"],
             max_iterations=config["iterations"],
             convergence_window_size=config["iterations"] + 1,
             return_transforms=True,
@@ -381,6 +415,14 @@ def execute(config: dict[str, Any], output: Path) -> None:
             **options,
         )
         assert "forward" in result and "inverse" in result
+        transforms = {}
+        for group in ("forward", "inverse"):
+            transform = result[group].to_dataset()["transform"]
+            transforms[group] = (
+                storage_view(transform).to_dataset(name="field")
+                if config["model"] == "syn"
+                else transform.to_dataset(name="matrix")
+            )
         tree = {
             "images": storage_view(
                 result["images"].to_dataset()["registered"]
@@ -389,12 +431,7 @@ def execute(config: dict[str, Any], output: Path) -> None:
                 name="valid"
             ),
             "diagnostics": result["diagnostics"].to_dataset(),
-            "forward": result["forward"]
-            .to_dataset()["transform"]
-            .to_dataset(name="matrix"),
-            "inverse": result["inverse"]
-            .to_dataset()["transform"]
-            .to_dataset(name="matrix"),
+            **transforms,
         }
     else:
         maps = xr.open_zarr(
@@ -411,9 +448,37 @@ def execute(config: dict[str, Any], output: Path) -> None:
         f"/{group}": {name: {"compressors": None} for name in dataset.variables}
         for group, dataset in tree.items()
     }
+    if config.get("model") == "syn":
+        # One-frame chunks let verification stream fields without rereading tasks.
+        for group in ("forward", "inverse"):
+            encoding[f"/{group}"]["field"]["chunks"] = tuple(
+                1 if dim == "time" else size
+                for dim, size in tree[group]["field"].sizes.items()
+            )
     xr.DataTree.from_dict(tree).to_zarr(
         output, compute=False, zarr_format=2, consolidated=False, encoding=encoding
     ).compute()
+
+
+def map_points(transform: xr.DataArray, points: np.ndarray) -> np.ndarray:
+    """Apply one frame's fixed-to-moving pull to homogeneous world points.
+
+    Parameters
+    ----------
+    transform : xarray.DataArray
+        `(4, 4)` matrix, or SyN displacement field with a `world_component` axis.
+    points : (4, N) numpy.ndarray
+        Homogeneous fixed-grid world points in z/y/x mm, in C order.
+
+    Returns
+    -------
+    (3, N) numpy.ndarray
+        Moving-world points in z/y/x mm.
+    """
+    if "world_component" not in transform.dims:
+        return (transform.values @ points)[:3]
+    field = transform.transpose("world_component", "k", "j", "i").values
+    return points[:3] + field.reshape(3, -1)
 
 
 def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, Any]:
@@ -458,14 +523,24 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
         assert np.array_equal(saved[f"{group}/time"][:], source["time"][:])
         for axis, size in zip(("k", "j", "i"), shape, strict=True):
             assert np.array_equal(saved[f"{group}/{axis}"][:], np.arange(size))
+    syn = config.get("model") == "syn"
+    name = "field" if syn else "matrix"
     if config["operation"] == "register":
         for group, convention in (
             ("forward", "fixed-world-to-moving-world pull"),
             ("inverse", "moving-world-to-fixed-world pull"),
         ):
-            assert saved[f"{group}/matrix"].attrs["spatial_units"] == "mm"
-            assert saved[f"{group}/matrix"].attrs["convention"] == convention
+            assert saved[f"{group}/{name}"].attrs["spatial_units"] == "mm"
+            assert saved[f"{group}/{name}"].attrs["convention"] == convention
             assert np.array_equal(saved[f"{group}/time"][:], source["time"][:])
+            if syn:
+                assert np.array_equal(
+                    np.array(saved[f"{group}/field"].attrs["voxel_to_world"]), affine
+                )
+        transforms = {
+            group: xr.open_zarr(output, group=group, consolidated=False)[name]
+            for group in ("forward", "inverse")
+        }
     digest = hashlib.sha256()
     worst_truth = worst_intensity = 0.0
     support_mismatches = 0
@@ -480,15 +555,19 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
     inverse_affine = np.linalg.inv(affine)
     for frame in range(frames):
         raw = source["image"][frame]
-        truth = source["matrix"][frame]
         digest.update(raw.tobytes())
-        digest.update(truth.tobytes())
-        fitted = (
-            saved["forward/matrix"][frame]
+        if syn:
+            truth = _truth(points[:3], motion_amplitude(frame), "syn", shape)
+        else:
+            matrix = source["matrix"][frame]
+            digest.update(matrix.tobytes())
+            truth = (matrix @ points)[:3]
+        mapped = (
+            map_points(transforms["forward"].isel(time=frame), points)
             if config["operation"] == "register"
             else truth
         )
-        assert np.isfinite(raw).all() and np.isfinite(fitted).all(), (
+        assert np.isfinite(raw).all() and np.isfinite(mapped).all(), (
             "Source intensities and fitted maps must be finite"
         )
         if config["operation"] == "register":
@@ -499,15 +578,22 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
             )
             observed_batches.add(int(saved["diagnostics/execution_batch_size"][frame]))
             observed_tasks.add(int(saved["diagnostics/execution_task_size"][frame]))
-            errors = (
-                np.linalg.norm(((fitted - truth) @ points)[:3], axis=0) / SPACING.min()
-            )
+            errors = np.linalg.norm(mapped - truth, axis=0) / SPACING.min()
             worst_truth = max(worst_truth, float(np.sqrt(np.mean(errors**2))))
-            if not np.allclose(
-                saved["inverse/matrix"][frame] @ fitted, np.eye(4), atol=1e-10, rtol=0
+            inverse = transforms["inverse"].isel(time=frame).values
+            # Field inversion is validated inside voxreg; matrices are checked exactly.
+            if not (
+                np.isfinite(inverse).all()
+                if syn
+                else np.allclose(
+                    inverse @ transforms["forward"].isel(time=frame).values,
+                    np.eye(4),
+                    atol=1e-10,
+                    rtol=0,
+                )
             ):
                 invalid_statuses += 1
-        coordinates = (inverse_affine @ fitted @ points)[:3]
+        coordinates = (inverse_affine @ np.vstack((mapped, points[3:])))[:3]
         support = sample_center_support(coordinates, shape)
         expected = map_coordinates(
             raw.astype(np.float64),
@@ -538,7 +624,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                 expected=expected,
                 valid=actual_valid,
                 expected_valid=support,
-                fitted=fitted,
+                mapped=mapped,
                 truth=truth,
             )
         if frame in samples:
@@ -547,6 +633,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                 eager = register(
                     native,
                     fixed,
+                    transform=config["model"],
                     max_iterations=config["iterations"],
                     convergence_window_size=config["iterations"] + 1,
                     device=config["device"],
@@ -556,10 +643,8 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                 assert "forward" in eager
                 delta = (
                     np.linalg.norm(
-                        (
-                            (eager["forward"].to_dataset()["transform"].values - fitted)
-                            @ points
-                        )[:3],
+                        map_points(eager["forward"].to_dataset()["transform"], points)
+                        - mapped,
                         axis=0,
                     ).max()
                     / SPACING.min()
@@ -567,7 +652,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                 eager_worst = max(eager_worst, float(delta))
             else:
                 eager_image, eager_valid = resample(
-                    native, fixed, truth, device=config["device"]
+                    native, fixed, matrix, device=config["device"]
                 )
                 assert np.array_equal(eager_valid, support)
                 eager_worst = max(
@@ -970,7 +1055,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     """
     parser = argparse.ArgumentParser(
         description=__doc__,
-        usage="%(prog)s --lazy --output OUTPUT [--size-gib 1 4] [--devices cpu cuda] [--runs N]",
+        usage="%(prog)s --lazy --output OUTPUT [--model {rigid,syn}] [--size-gib 1 4] [--devices cpu cuda] [--runs N]",
     )
     advanced = parser.add_argument_group("advanced workload/memory overrides")
     parser.add_argument("--output", type=Path)
@@ -991,6 +1076,12 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     parser.add_argument(
         "--devices", choices=("cpu", "cuda"), nargs="+", default=["cpu", "cuda"]
     )
+    parser.add_argument(
+        "--model",
+        choices=("rigid", "syn"),
+        default="rigid",
+        help="Registration model; resampling always applies known rigid maps",
+    )
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--threads", type=int, default=8)
     advanced.add_argument("--iterations", type=int, default=200)
@@ -1009,6 +1100,8 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     for name in ("runs", "iterations", "workers", "threads"):
         if getattr(args, name) < 1:
             parser.error(f"--{name} must be positive")
+    if args.operation == "resample" and args.model != "rigid":
+        parser.error("--model syn is registration-only")
     if args.batch_size is not None and args.batch_size < 1:
         parser.error("--batch-size must be positive")
     for name, values in (
@@ -1062,8 +1155,11 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     ancestor = output.parent
     while not ancestor.exists():
         ancestor = ancestor.parent
+    # A result holds the float32 image and boolean support, plus two float64
+    # three-component SyN fields (12 input volumes) when fitting SyN.
+    result_volumes = 1.5 if args.model == "rigid" else 13.5
     required_disk = (
-        sum(frame_counts) + 1.5 * max(frame_counts)
+        sum(frame_counts) + result_volumes * max(frame_counts)
     ) * volume_bytes + 256 * 2**20
     if shutil.disk_usage(ancestor).free < required_disk:
         parser.error(
@@ -1079,6 +1175,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
         f"benchmark_{operation}.py",
         "_benchmark_lazy.py",
         "_benchmark_cache.py",
+        "_benchmark_data.py",
         "_benchmark_resample_io.py",
     ):
         shutil.copy2(ROOT / "benchmarks" / name, frozen / "benchmarks" / name)
@@ -1090,7 +1187,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     result = {
         "protocol": PROTOCOL,
         "operation": args.operation,
-        "scope": "voxreg rigid synthetic disk-backed recordings; no cross-backend ranking",
+        "scope": f"voxreg {args.model} synthetic disk-backed recordings; no cross-backend ranking",
         "diagnostic": args.runs != 5 or args.size_gib is None,
         "inputs": [
             {
@@ -1138,18 +1235,19 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
             frames = input_metadata["frames"]
             inputs = output / "inputs" / input_metadata["id"]
             started = time.perf_counter()
-            input_metadata.update(stage_inputs(inputs, shape, frames))
+            input_metadata.update(stage_inputs(inputs, shape, frames, args.model))
             result["preparation_seconds"] += time.perf_counter() - started
             result["status"] = "running"
             report(output, result)
             for device, chunk in product(dict.fromkeys(args.devices), chunk_frames):
                 policy = (device, chunk)
-                name = f"{args.operation}-rigid-{device}-t{chunk}-n{frames}"
+                name = f"{args.operation}-{args.model}-{device}-t{chunk}-n{frames}"
                 directory = output / name
                 directory.mkdir()
                 config = {
                     "id": name,
                     "operation": args.operation,
+                    "model": args.model,
                     "device": device,
                     "inputs": str(inputs),
                     "input_frames": frames,

@@ -111,14 +111,17 @@ def test_cache_failure_prevents_execution_and_retains_evidence(
         assert record["cache_evictions"][0]["resident_pages_after"] == 1
 
 
-@pytest.mark.parametrize("operation", ["register", "resample"])
+@pytest.mark.parametrize(
+    ("operation", "model"),
+    [("register", "rigid"), ("register", "syn"), ("resample", "rigid")],
+)
 @pytest.mark.skipif(
     sys.platform != "linux", reason="Cold-input verification requires Linux"
 )
 def test_smoke_cli_writes_qualified_phases_without_large_files(
-    benchmark_disk_dir, operation
+    benchmark_disk_dir, operation, model
 ):
-    output = benchmark_disk_dir / operation
+    output = benchmark_disk_dir / f"{operation}-{model}"
     script = ROOT / "benchmarks" / f"benchmark_{operation}.py"
     run = subprocess.run(
         [
@@ -135,6 +138,8 @@ def test_smoke_cli_writes_qualified_phases_without_large_files(
             "1",
             "--chunk-mib",
             "0.01",
+            "--model",
+            model,
         ],
         capture_output=True,
         text=True,
@@ -154,6 +159,7 @@ def test_smoke_cli_writes_qualified_phases_without_large_files(
     assert result["source_sha256"]["src/voxreg/registration.py"]
     assert (output / "report.html").is_file()
     case = result["cases"][0]
+    assert case["id"] == f"{operation}-{model}-cpu-t4-n8"
     assert case["status"] == "passed"
     assert case["config"]["chunk_frames"] == 4
     assert len(case["timing"]["wall_seconds"]) == 1
@@ -205,7 +211,7 @@ def test_smoke_cli_writes_qualified_phases_without_large_files(
 def test_size_sweep_pins_policy_without_allocating_large_inputs(tmp_path, monkeypatch):
     prepared, measured = [], []
 
-    def stage(directory, shape, frames):
+    def stage(directory, shape, frames, model):
         prepared.append((shape, frames))
         return {"image_bytes": frames * int(np.prod(shape)) * 4}
 
@@ -400,11 +406,22 @@ def test_streaming_verifier_rejects_corrupted_results(tmp_path, damage):
         ["--shape", "1", "1", "8"],
         ["--worker-memory-gib", "0.000001"],
         ["--batch-size", "0"],
+        ["--model", "affine"],
     ],
 )
 def test_invalid_cli_options_do_not_create_files(tmp_path, arguments):
     output = tmp_path / "invalid"
     with pytest.raises(SystemExit) as error:
         BENCHMARK.main(["--output", str(output), *arguments])
+    assert error.value.code == 2
+    assert not output.exists()
+
+
+def test_resampling_rejects_syn_model_without_creating_files(tmp_path):
+    output = tmp_path / "invalid"
+    with pytest.raises(SystemExit) as error:
+        BENCHMARK.main(
+            ["--output", str(output), "--model", "syn"], operation="resample"
+        )
     assert error.value.code == 2
     assert not output.exists()
