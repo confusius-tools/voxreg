@@ -1,0 +1,2626 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Batched physical-space image registration using xarray-based VoxelData.">
+      
+      
+        <meta name="author" content="The ConfUSIus developers">
+      
+      
+        <link rel="canonical" href="https://confusius.tools/voxreg/dev/api/registration/">
+      
+      
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../resampling/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>Registration - voxreg</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-6ES5WY0S10"),document.addEventListener("DOMContentLoaded",function(){document.forms.search&&document.forms.search.query.addEventListener("blur",function(){this.value&&e("event","search",{search_term:this.value})});document$.subscribe(function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)}),t.hidden=!1}),location$.subscribe(function(t){e("config","G-6ES5WY0S10",{page_path:t.pathname})})});var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-6ES5WY0S10",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="voxreg" class="md-header__button md-logo" aria-label="voxreg" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            voxreg
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Registration
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/confusius-tools/voxreg" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    confusius-tools/voxreg
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../contributing/" class="md-tabs__link">
+        
+  
+  Community
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../citing/" class="md-tabs__link">
+        
+  
+  Citing
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="voxreg" class="md-nav__button md-logo" aria-label="voxreg" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    voxreg
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/confusius-tools/voxreg" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    confusius-tools/voxreg
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  API Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Registration
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Registration
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.register" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;register
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="register">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_mask)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_mask
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_mask)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_mask
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(initial_transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;initial_transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(initialization)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;initialization
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_intensity_scaling)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_intensity_scaling
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_intensity_scaling)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_intensity_scaling
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_winsorize_percentiles)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_winsorize_percentiles
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_winsorize_percentiles)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_winsorize_percentiles
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(metric)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;metric
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(mi_bins)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;mi_bins
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(resample_interpolation)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;resample_interpolation
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(return_transforms)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;return_transforms
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(batch_size)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;batch_size
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(max_iterations)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;max_iterations
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(shrink_factors)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;shrink_factors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(smoothing_sigmas)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;smoothing_sigmas
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(learning_rate)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;learning_rate
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_cc_radius)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_cc_radius
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_update_sigma)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_update_sigma
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_total_sigma)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_total_sigma
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(convergence_window_size)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;convergence_window_size
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(convergence_minimum_value)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;convergence_minimum_value
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(progress)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;progress
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(callback)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;callback
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(callback_interval)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;callback_interval
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.Stage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Stage
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.RegistrationUpdate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RegistrationUpdate
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="RegistrationUpdate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.RegistrationUpdate.get_images" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;get_images
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resampling/" class="md-nav__link">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-grid-3x3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Resampling
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../geometry/" class="md-nav__link">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-move-3d" viewBox="0 0 24 24"><path d="M5 3v16h16M5 19l6-6"/><path d="m2 6 3-3 3 3M18 16l3 3-3 3"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Geometry
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lazy/" class="md-nav__link">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM21.946 12.013H2.054M6 16h.01"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Lazy Execution
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Community
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../citing/" class="md-nav__link">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-quote" viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Citing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.register" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;register
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="register">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_mask)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_mask
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_mask)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_mask
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(initial_transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;initial_transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(initialization)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;initialization
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_intensity_scaling)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_intensity_scaling
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_intensity_scaling)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_intensity_scaling
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(moving_winsorize_percentiles)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;moving_winsorize_percentiles
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(fixed_winsorize_percentiles)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;fixed_winsorize_percentiles
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(metric)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;metric
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(mi_bins)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;mi_bins
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(resample_interpolation)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;resample_interpolation
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(return_transforms)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;return_transforms
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(batch_size)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;batch_size
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(max_iterations)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;max_iterations
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(shrink_factors)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;shrink_factors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(smoothing_sigmas)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;smoothing_sigmas
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(learning_rate)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;learning_rate
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_cc_radius)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_cc_radius
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_update_sigma)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_update_sigma
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(syn_total_sigma)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;syn_total_sigma
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(convergence_window_size)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;convergence_window_size
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(convergence_minimum_value)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;convergence_minimum_value
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(progress)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;progress
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(callback)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;callback
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.register(callback_interval)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;callback_interval
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.Stage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Stage
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#voxreg.RegistrationUpdate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RegistrationUpdate
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="RegistrationUpdate">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.RegistrationUpdate.get_images" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;get_images
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    API Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="registration">Registration<a class="headerlink" href="#registration" title="Permanent link">&para;</a></h1>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="voxreg.register" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">register</span>
+
+
+<a href="#voxreg.register" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">register</span><span class="p">(</span><span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(moving)&lt;/code&gt;)" href="./#voxreg.register(moving)">moving</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;fixed&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(fixed)&lt;/code&gt;)" href="./#voxreg.register(fixed)">fixed</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;transform&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(transform)&lt;/code&gt;)" href="./#voxreg.register(transform)">transform</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'translation'</span><span class="p">,</span> <span class="s1">'rigid'</span><span class="p">,</span> <span class="s1">'affine'</span><span class="p">,</span> <span class="s1">'syn'</span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Stage&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;voxreg.stages.Stage&lt;/code&gt;)" href="./#voxreg.Stage">Stage</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str">str</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Stage&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;voxreg.stages.Stage&lt;/code&gt;)" href="./#voxreg.Stage">Stage</a></span><span class="p">]</span> <span class="o">=</span> <span class="s1">'rigid'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;fixed_mask&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(fixed_mask)&lt;/code&gt;)" href="./#voxreg.register(fixed_mask)">fixed_mask</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving_mask&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(moving_mask)&lt;/code&gt;)" href="./#voxreg.register(moving_mask)">moving_mask</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;initial_transform&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(initial_transform)&lt;/code&gt;)" href="./#voxreg.register(initial_transform)">initial_transform</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.ArrayLike&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.ArrayLike">ArrayLike</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;initialization&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(initialization)&lt;/code&gt;)" href="./#voxreg.register(initialization)">initialization</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'center_geometry'</span><span class="p">,</span> <span class="s1">'center_moments'</span><span class="p">,</span> <span class="s1">'align_planes'</span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.ArrayLike&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.ArrayLike">ArrayLike</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving_intensity_scaling&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(moving_intensity_scaling)&lt;/code&gt;)" href="./#voxreg.register(moving_intensity_scaling)">moving_intensity_scaling</a></span><span class="p">:</span> <span class="n"><span title="voxreg.preparation.IntensityScaling">IntensityScaling</span></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;fixed_intensity_scaling&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(fixed_intensity_scaling)&lt;/code&gt;)" href="./#voxreg.register(fixed_intensity_scaling)">fixed_intensity_scaling</a></span><span class="p">:</span> <span class="n"><span title="voxreg.preparation.IntensityScaling">IntensityScaling</span></span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving_winsorize_percentiles&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(moving_winsorize_percentiles)&lt;/code&gt;)" href="./#voxreg.register(moving_winsorize_percentiles)">moving_winsorize_percentiles</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;fixed_winsorize_percentiles&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(fixed_winsorize_percentiles)&lt;/code&gt;)" href="./#voxreg.register(fixed_winsorize_percentiles)">fixed_winsorize_percentiles</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;metric&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(metric)&lt;/code&gt;)" href="./#voxreg.register(metric)">metric</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'ncc'</span><span class="p">,</span> <span class="s1">'local_ncc'</span><span class="p">,</span> <span class="s1">'mi'</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;mi_bins&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(mi_bins)&lt;/code&gt;)" href="./#voxreg.register(mi_bins)">mi_bins</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">32</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;resample_interpolation&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(resample_interpolation)&lt;/code&gt;)" href="./#voxreg.register(resample_interpolation)">resample_interpolation</a></span><span class="p">:</span> <span class="n"><span title="voxreg.interpolation.Interpolation">Interpolation</span></span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;return_transforms&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(return_transforms)&lt;/code&gt;)" href="./#voxreg.register(return_transforms)">return_transforms</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;batch_size&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(batch_size)&lt;/code&gt;)" href="./#voxreg.register(batch_size)">batch_size</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;max_iterations&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(max_iterations)&lt;/code&gt;)" href="./#voxreg.register(max_iterations)">max_iterations</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">]</span> <span class="o">=</span> <span class="mi">100</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;shrink_factors&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(shrink_factors)&lt;/code&gt;)" href="./#voxreg.register(shrink_factors)">shrink_factors</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,),</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;smoothing_sigmas&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(smoothing_sigmas)&lt;/code&gt;)" href="./#voxreg.register(smoothing_sigmas)">smoothing_sigmas</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Sequence&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,),</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;learning_rate&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(learning_rate)&lt;/code&gt;)" href="./#voxreg.register(learning_rate)">learning_rate</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;syn_cc_radius&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(syn_cc_radius)&lt;/code&gt;)" href="./#voxreg.register(syn_cc_radius)">syn_cc_radius</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;syn_update_sigma&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(syn_update_sigma)&lt;/code&gt;)" href="./#voxreg.register(syn_update_sigma)">syn_update_sigma</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1.5</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;syn_total_sigma&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(syn_total_sigma)&lt;/code&gt;)" href="./#voxreg.register(syn_total_sigma)">syn_total_sigma</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;convergence_window_size&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(convergence_window_size)&lt;/code&gt;)" href="./#voxreg.register(convergence_window_size)">convergence_window_size</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">50</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;convergence_minimum_value&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(convergence_minimum_value)&lt;/code&gt;)" href="./#voxreg.register(convergence_minimum_value)">convergence_minimum_value</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></span> <span class="o">=</span> <span class="mf">1e-06</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;device&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(device)&lt;/code&gt;)" href="./#voxreg.register(device)">device</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'auto'</span><span class="p">,</span> <span class="s1">'cpu'</span><span class="p">,</span> <span class="s1">'cuda'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'auto'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;progress&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(progress)&lt;/code&gt;)" href="./#voxreg.register(progress)">progress</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'auto'</span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Callable&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable">Callable</a></span><span class="p">[[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s1">'auto'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;callback&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(callback)&lt;/code&gt;)" href="./#voxreg.register(callback)">callback</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;collections.abc.Callable&lt;/code&gt;" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable">Callable</a></span><span class="p">[[</span><span class="n"><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RegistrationUpdate&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;voxreg.results.RegistrationUpdate&lt;/code&gt;)" href="./#voxreg.RegistrationUpdate">RegistrationUpdate</a></span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;callback_interval&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.register(callback_interval)&lt;/code&gt;)" href="./#voxreg.register(callback_interval)">callback_interval</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataTree&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataTree.html#xarray.DataTree">DataTree</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Register a volume or independent frames onto a fixed physical VoxelData grid.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(moving)" class="doc doc-heading doc-heading-parameter">              <b><code>moving</code></b>
+<a href="#voxreg.register(moving)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>DataArray</code>)
+          –
+          <div class="doc-md-description">
+            <p>Finite real VoxelData: NumPy-backed (k, j, i) image pairs or NumPy/Dask
+(time, k, j, i) recordings. Dask-backed images/masks/seeds return lazy
+recording results; Dask inputs of a spatial pair are computed and the
+pair is registered eagerly.
+World coordinates may use VoxelData length units (m, cm, mm, um/µm, nm);
+fixed, moving and masks may use different units. Geometry is normalized
+to mm. Output images retain the fixed grid's native coordinates and units.
+Slice pairs use k=1; volume pairs require all spatial axes &gt;= 2.
+Integer values must lie within [-2<strong>53, 2</strong>53] for exact float conversion.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(fixed)" class="doc doc-heading doc-heading-parameter">              <b><code>fixed</code></b>
+<a href="#voxreg.register(fixed)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>DataArray</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Spatial-only VoxelData with independent shape, spacing, origin and
+orientation. Required for spatial-only moving input. For recordings,
+omission uses the first frame and preserves that reference exactly.
+Noncoplanar slice pairs require a plane-compatible seed or align_planes.
+Mixed slice/volume inputs sample the moving image on the native fixed grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(transform)" class="doc doc-heading doc-heading-parameter">              <b><code>transform</code></b>
+<a href="#voxreg.register(transform)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>str, Stage or sequence of str or Stage</code>, default:
+                  <code>&#34;rigid&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Translation/rigid/affine use 2/3/6 in-plane parameters for slice pairs,
+3/6/12 for volume pairs, and 3/6/9 for mixed slice/volume inputs.
+Euler belongs to the rigid family; the rigid model uses rotation vectors,
+not ITK's Euler optimizer parameterization. Affine refines the full linear
+map, including scale and shear, rather than freezing an affine prefix.
+SyN uses two smoothed compositive midpoint-to-image fields, with
+configurable local NCC and Gaussian field smoothing.
+It supports two k=1 planes or two volumes, not mixed-dimensional
+deformation. Its complete forward/inverse outputs are dense displacements,
+not matrices. Working fields use float32; physical geometry, final
+inversion and exported displacements retain float64.
+A nonempty sequence runs increasing-complexity stages (translation,
+rigid, affine, syn), skipping models as needed. Repeated or reversed
+stages are rejected; SyN must be last. Stage specifications override
+shared fitting options, while strings inherit them. Shared syn_ settings
+apply only to SyN in pipelines containing it. No preset is selected.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(fixed_mask)" class="doc doc-heading doc-heading-parameter">              <b><code>fixed_mask</code></b>
+<a href="#voxreg.register(fixed_mask)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>DataArray</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Spatial-only boolean ROI VoxelData in its own physical grid. Only
+included sample centers contribute to fitting statistics. Does not
+modify output intensities, output validity or automatic initialization.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(moving_mask)" class="doc doc-heading doc-heading-parameter">              <b><code>moving_mask</code></b>
+<a href="#voxreg.register(moving_mask)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>DataArray</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Boolean ROI VoxelData sampled through the complete moving pull. A
+spatial mask broadcasts over frames; a time-dependent mask must match
+moving time labels exactly. Its grid may differ from the moving image.
+Both masks restrict every stage/level. Masks are evaluated in physical
+space at each level without Gaussian smoothing. Image interpolation,
+intensity scaling and image-pyramid smoothing retain their usual rules;
+image values outside an ROI can influence interpolation near its boundary.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(initial_transform)" class="doc doc-heading doc-heading-parameter">              <b><code>initial_transform</code></b>
+<a href="#voxreg.register(initial_transform)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>array - like or DataArray</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Model-compatible fixed-world-to-moving-world pull matrix in world z/y/x,
+with translations in mm for bare arrays. Labelled spatial_units may
+declare any supported length unit; translations are converted to mm.
+Shape (4, 4) broadcasts to all frames;
+(N, 4, 4) follows moving frame order. SyN accepts an orientation-preserving
+affine seed as its global prealignment; the dense result includes that
+seed. Dense restart seeds are not supported. Labeled arrays must use
+(time, world_out, world_in) or (world_out, world_in); supplied axis/time
+labels must match. Copied, never modified, like ITK InitialTransform
+with InPlaceOff: initializes the optimized linear transform, not a frozen
+pre-transform. For SyN the global affine is fixed during field fitting,
+following the usual affine-then-SyN workflow. Rigid seeds require proper rotations (float32 roundoff
+within 1e-6 is normalized); translation seeds require an identity linear
+part. Affine seeds must pass the normalized determinant guard. Negative
+determinant affine seeds are supported, but fitting preserves their
+orientation sign. For two slices, seeds must map the fixed plane into the
+moving plane with the supported normal completion. Mixed affine seeds
+require unit orthogonal normal completion.
+For an implicit first-frame reference its initial transform must be identity;
+use explicit fixed to optimize every frame from a shared nonidentity pose.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(initialization)" class="doc doc-heading doc-heading-parameter">              <b><code>initialization</code></b>
+<a href="#voxreg.register(initialization)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(center_geometry, center_moments, align_planes)</code>, default:
+                  <code>&#34;center_geometry&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Named centering mode or model-compatible matrix seed, mutually exclusive
+with initial_transform. Matrices alias initial_transform with the same
+shape, world-coordinate, label and model requirements.
+Geometry aligns physical grid centers. Moments aligns
+original-intensity centers of gravity and uses the fixed centroid as the
+rotation center, including physical lever-arm scaling, following ITK.
+Moments requires nonnegative original values with positive mass in every
+image. Named modes estimate no rotation; the implicit reference stays
+exactly identity.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(moving_intensity_scaling)" class="doc doc-heading doc-heading-parameter">              <b><code>moving_intensity_scaling</code></b>
+<a href="#voxreg.register(moving_intensity_scaling)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(log1p, sqrt)</code>, default:
+                  <code>&#34;log1p&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Fitting-only transform; not provided means no nonlinear transform.
+log1p uses ln(1 + abs(x)), preserving zeros without a floor or reference.
+Its compression depends on the absolute intensity scale. sqrt and
+positive finite numeric exponents use abs(x)**exponent.
+Signed input is allowed; magnitude transforms discard its sign.
+Transforms are evaluated in float64 before metric conditioning and
+float32 fitting. Power overflow raises ValueError; underflow rounds to zero.
+Numerical conditioning is independent per image/frame before batching,
+including outside masks; there is no recording-wide intensity reference.
+Original intensities drive initialization and final resampling.
+Pass native intensities rather than pretransformed moment weights.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(fixed_intensity_scaling)" class="doc doc-heading doc-heading-parameter">              <b><code>fixed_intensity_scaling</code></b>
+<a href="#voxreg.register(fixed_intensity_scaling)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(log1p, sqrt)</code>, default:
+                  <code>&#34;log1p&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Independent transform of an explicit fixed image, with the same rules.
+Not provided means no transform, not inheritance from moving scaling.
+Without explicit fixed, the first-frame reference uses moving scaling;
+specifying this argument then is invalid.
+The implicit reference output remains exactly the original first frame.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(moving_winsorize_percentiles)" class="doc doc-heading doc-heading-parameter">              <b><code>moving_winsorize_percentiles</code></b>
+<a href="#voxreg.register(moving_winsorize_percentiles)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>sequence of float</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Lower/upper percentiles on the 0-100 scale, with lower &lt; upper; not
+provided disables clipping. For example (1, 99) clips each moving frame
+independently to its native signed-intensity percentiles, using NumPy's
+linear interpolation. Clip before magnitude/intensity transforms, metric
+conditioning and pyramids. Bounds include the full image outside ROIs.
+Native moment initialization and original-intensity resampling are unchanged.
+Constant clipped moving frames retain the usual invalid-metric handling.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(fixed_winsorize_percentiles)" class="doc doc-heading doc-heading-parameter">              <b><code>fixed_winsorize_percentiles</code></b>
+<a href="#voxreg.register(fixed_winsorize_percentiles)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>sequence of float</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Independent clipping of an explicit fixed image; not provided disables
+clipping, without inheriting moving bounds. An implicit first-frame
+reference uses moving clipping; specifying fixed bounds then is invalid.
+A constant clipped fixed image raises ValueError. Percentile interpolation
+overflow raises ValueError rather than producing nonfinite fitting values.
+Both controls are shared across stages and do not modify input data.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(metric)" class="doc doc-heading doc-heading-parameter">              <b><code>metric</code></b>
+<a href="#voxreg.register(metric)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(ncc, local_ncc, mi)</code>, default:
+                  <code>&#34;ncc&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Fitting objective. If not provided, linear models use global squared NCC
+and SyN uses rectangular local squared NCC. Explicit ncc selects global
+squared NCC for any model. local_ncc explicitly selects SyN local NCC.
+mi selects Mattes mutual information for translation, rigid and affine.
+MI maps each native fitting image's min/max to [0, 1] after intensity
+preprocessing and before pyramid smoothing. Ranges include intensities
+outside ROIs and stay fixed during fitting. Original intensities and
+final interpolation remain unchanged.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(mi_bins)" class="doc doc-heading doc-heading-parameter">              <b><code>mi_bins</code></b>
+<a href="#voxreg.register(mi_bins)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>, default:
+                  <code>32</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Histogram bins for Mattes MI, from 5 through 256, including padding.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(resample_interpolation)" class="doc doc-heading doc-heading-parameter">              <b><code>resample_interpolation</code></b>
+<a href="#voxreg.register(resample_interpolation)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(<span title="voxreg.linear">linear</span>, nearest, bspline)</code>, default:
+                  <code>&#34;linear&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Final original-image resampling only; fitting always uses linear sampling.
+bspline uses prefiltered cubic B-splines with mirror boundaries in 2D and
+3D,
+computed on the selected device with float64 coefficients and queries.
+Floating outputs may overshoot the input intensity range. Integer outputs
+are rounded nearest-even and clipped to their dtype range. Unsupported
+points keep the existing frame-minimum fill and support mask. Nearest
+is suitable for labels, not automatically for integer intensities.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(return_transforms)" class="doc doc-heading doc-heading-parameter">              <b><code>return_transforms</code></b>
+<a href="#voxreg.register(return_transforms)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool">bool</a></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Whether to return forward/inverse linear matrices or complete SyN
+displacement fields as the <code>forward</code> and <code>inverse</code> result groups, which are
+otherwise absent; fitting, resampling and diagnostics are unchanged. Dense
+fields are not exported or accumulated.
+Warning: on equal fixed/moving grids, the two float64, three-component
+SyN fields require 12x the uncompressed image storage of a float32 recording
+(48 bytes per voxel versus 4), plus temporary assembly memory. For example,
+a 525 MB recording needs about 6.3 GB for fields alone. Different grid sizes
+or input dtypes change this ratio. batch_size does not bound returned fields.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(batch_size)" class="doc doc-heading doc-heading-parameter">              <b><code>batch_size</code></b>
+<a href="#voxreg.register(batch_size)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Maximum number of independent frames per resident optimization chunk.
+If not provided, it is chosen automatically: CPU uses up to 32 frames; CUDA uses
+available VRAM (including reusable Torch cache), the larger image size and
+a conservative method-specific working-set estimate with 50% headroom.
+Lazy tasks follow source time chunks; this option controls fitting batches
+within each task, not input chunk size. Not provided uses the existing
+CPU/CUDA policy inside workers. Without temporal Dask chunks, task sizes
+fall back to this explicit value or one frame.
+Eager performance caps are 256 for CUDA linear slice pairs, 32 for SyN or volumes;
+automatic CUDA batches round down to a power of two. diagnostics.attrs
+records the selected batch_size. This is not a runtime autotuner or a
+guarantee against OOM under concurrent allocations; one frame must fit.
+An explicit positive integer overrides this policy. Returned images/masks
+and opt-in transforms still require full-recording CPU storage.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(max_iterations)" class="doc doc-heading doc-heading-parameter">              <b><code>max_iterations</code></b>
+<a href="#voxreg.register(max_iterations)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>int or sequence of int</code>, default:
+                  <code>100</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Maximum optimizer updates per frame at each pyramid level (Adam for
+linear models, smoothed compositive gradient descent for SyN). An integer
+repeats at every level; a sequence must match shrink_factors in length.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(shrink_factors)" class="doc doc-heading doc-heading-parameter">              <b><code>shrink_factors</code></b>
+<a href="#voxreg.register(shrink_factors)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>sequence of int</code>, default:
+                  <code>(1,)</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Positive integer downsampling factors, ordered coarse to fine
+(nonincreasing). Each axis retains at least two samples, except singleton
+slice axes, which remain singleton; SyN requires one or at least three. Levels stride the original grids
+starting at index zero; trailing samples may be omitted. The final factor
+need not be one: output always uses the original fixed grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(smoothing_sigmas)" class="doc doc-heading doc-heading-parameter">              <b><code>smoothing_sigmas</code></b>
+<a href="#voxreg.register(smoothing_sigmas)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>sequence of float</code>, default:
+                  <code>(0.0,)</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Finite, nonnegative Gaussian image smoothing standard deviations in mm,
+one per shrink factor. Each level is smoothed directly from the native
+prepared fitting images before downsampling, with replicated edges.
+Zero disables image smoothing. Schedules must be supplied explicitly;
+no multi-resolution preset or automatic antialiasing is selected.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(learning_rate)" class="doc doc-heading doc-heading-parameter">              <b><code>learning_rate</code></b>
+<a href="#voxreg.register(learning_rate)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>, default:
+                  <code>0.1</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Step size in physically scaled parameters. Affine coefficients use
+minimum spacing divided by the fixed-domain RMS input-axis lever arm.
+For SyN this bounds each halfway update's maximum voxel-coordinate norm.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(syn_cc_radius)" class="doc doc-heading doc-heading-parameter">              <b><code>syn_cc_radius</code></b>
+<a href="#voxreg.register(syn_cc_radius)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Positive local NCC neighborhood radius in active voxel axes, using a
+uniformly weighted rectangular window of width 2 * syn_cc_radius + 1.
+A radius of one is allowed but can give unstable local statistics.
+Applies only to SyN; other models require the default value.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(syn_update_sigma)" class="doc doc-heading doc-heading-parameter">              <b><code>syn_update_sigma</code></b>
+<a href="#voxreg.register(syn_update_sigma)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>, default:
+                  <code>1.5</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Finite, nonnegative Gaussian standard deviation in voxel units for
+smoothing each SyN gradient before update normalization and composition.
+Zero disables the smoothing but still fixes the field boundary, unlike
+ITK, which skips both. Applies only to SyN; other models require
+the default value. Units are current-level voxels, not mm. This is a
+standard deviation, not an ANTs variance.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(syn_total_sigma)" class="doc doc-heading doc-heading-parameter">              <b><code>syn_total_sigma</code></b>
+<a href="#voxreg.register(syn_total_sigma)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>, default:
+                  <code>0.5</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Finite, nonnegative Gaussian standard deviation in voxel units for
+smoothing each accumulated SyN halfway field after composition.
+Zero disables the smoothing but still fixes the field boundary, unlike
+ITK, which skips both. Applies only to SyN; other models require
+the default value. Units are current-level voxels, not mm.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(convergence_window_size)" class="doc doc-heading doc-heading-parameter">              <b><code>convergence_window_size</code></b>
+<a href="#voxreg.register(convergence_window_size)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>, default:
+                  <code>50</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>ITK-style metric-history window, at least two values. A window larger
+than a level's iteration budget disables convergence checks at that level.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(convergence_minimum_value)" class="doc doc-heading doc-heading-parameter">              <b><code>convergence_minimum_value</code></b>
+<a href="#voxreg.register(convergence_minimum_value)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a></code>, default:
+                  <code>1e-6</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Stop when ITK's normalized B-spline improvement trend is at or below this
+nonnegative threshold. This is not a raw NCC difference or parameter step.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(device)" class="doc doc-heading doc-heading-parameter">              <b><code>device</code></b>
+<a href="#voxreg.register(device)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(auto, cpu, cuda)</code>, default:
+                  <code>&#34;auto&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Auto selects CUDA when available, otherwise CPU, once per call. Explicit
+CPU bypasses CUDA selection; unavailable explicit CUDA is an error.
+CUDA execution errors, including out-of-memory, propagate without a CPU
+retry. The concrete device is recorded in diagnostics.attrs["device"]
+and in each stage's diagnostics for eager calls. Lazy calls resolve devices
+in workers and report per-frame execution_device variables. Lazy outputs
+stay Dask-backed; no CUDA errors are retried on CPU.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(progress)" class="doc doc-heading doc-heading-parameter">              <b><code>progress</code></b>
+<a href="#voxreg.register(progress)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>auto</code>, default:
+                  <code>&#34;auto&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Auto shows the frame bar only for multiple moving frames, remaining quiet
+for a spatial pair or a single-frame recording. True explicitly displays
+voxreg's Rich progress bar with frame counts, elapsed time and ETA even
+for a single pair.
+False or None disables reporting. A callable overrides the bar and
+receives <code>(completed_frames, total_frames)</code> after each batch's results
+reach the CPU, on either device. Counts include reference and failed frames,
+not optimizer updates. No preparation/final-assembly events are emitted.
+Callback exceptions propagate; reporting updates are outside stage timings.
+For pipelines, progress counts completed stage/frame work units, with
+total equal to frame count times stage count, including skipped frames.
+Local lazy graphs show one bar as complete source chunks finish, counting
+each fitted frame once across the full pipeline. The display starts at
+scheduling, after graph preparation. Lazy callables receive cumulative,
+nondecreasing counts as chunks finish in any order. Distributed clients
+use Dask's own progress tools; callable reports execute on workers and
+count only the work finished within each worker process.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(callback)" class="doc doc-heading doc-heading-parameter">              <b><code>callback</code></b>
+<a href="#voxreg.register(callback)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#callable">callable</a></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Live optimizer reporting, independent of frame progress. Receives a
+<code>RegistrationUpdate</code> for each chunk with owned NumPy arrays
+<code>frame_indices</code>, <code>n_iterations</code> and <code>objective</code>; indices follow moving
+frame order, and clocks count each frame's updates. Call
+<code>update.get_images()</code> for owned CPU <code>(fixed, moving, valid)</code> snapshots,
+shaped <code>(batch, *spatial)</code> on the current fitting pyramid grid with
+fitting intensity conditioning. Linear stages show the trial endpoint;
+SyN shows both trial halfway-space images. Images are copied only when
+requested, and the update is only valid during the call.
+For pyramid fitting, reports arrive coarse to fine within each batch;
+clocks reset at each level. Objectives from different levels are not
+comparable. Pipeline reports run stage by stage; clocks also reset at
+stage boundaries. Reports the initial trial, every callback_interval
+optimizer rounds, and the final trial. Stopped rows may repeat. Objective
+is the selected loss: negative NCC² (mean local NCC² for default SyN) or
+negative MI in nats, NaN for unusable variance/support; lower is better.
+Snapshots show trials; the returned best valid pose can differ. No history
+is retained unless the callback stores it. The callback runs synchronously
+on the fitting thread (inside workers for lazy recordings), so GUI updates
+must respect that thread. Exceptions propagate. CPU copies and CUDA
+synchronization are opt-in and included in optimization timing.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.register(callback_interval)" class="doc doc-heading doc-heading-parameter">              <b><code>callback_interval</code></b>
+<a href="#voxreg.register(callback_interval)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></code>, default:
+                  <code>10</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Positive optimizer-round reporting cadence when callback is set. Set to 1
+for a diagnostic trace; throttle plot redraws separately. With no callback,
+no per-round host transfers are added.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code>DataTree</code>
+          –
+          <div class="doc-md-description">
+            <p>VoxelData images at <code>images/registered</code> and <code>images/valid</code>, summary
+diagnostics at <code>diagnostics</code>, and optional maps at <code>forward/transform</code>
+and <code>inverse/transform</code>. Map groups are absent unless requested.
+Explicit pipelines retain stage diagnostics at <code>stages/0</code>, etc.
+Spatial-only input has no synthetic time label: linear transforms are
+(4, 4), SyN fields are (world_component, k, j, i). Inverse fields use
+the original moving grid. Save the complete tree with <code>voxeldata.save</code>
+to share lazy fitting across all outputs without collecting them in RAM.
+Invalid frames retain their best
+valid transform, or the initial transform if no valid metric was observed.
+Motion diagnostics describe the full transform, not an increment.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            –
+          <div class="doc-md-description">
+            <p>If intensities, progress or return_transforms have unsupported types.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+              <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            –
+          <div class="doc-md-description">
+            <p>If geometry, input values or numerical options are unsupported, including
+SyN on a fixed grid with exactly two samples along an axis at any
+pyramid level.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>Optimization starts at initial_transform or the selected automatic seed
+(identity when neither is provided) in physical
+world space, not voxel coordinates. Sampling composes
+inverse(A_moving) @ T @ A_fixed, without pre-resampling the input. Rigid volumes
+use a centered axis-angle rotation vector (right-handed XYZ, stored z/y/x).
+Affine parameters are row-major deviations from identity plus physical center
+displacement; diagnostics report actual linear coefficients, not deviations.
+Pipelines initialize once, retain the physical pivot, and pass complete world
+matrices between linear stages and into terminal SyN. Every stage fits the
+original images; original intensities are sampled only for the final output.
+A failed frame stops its pipeline after that stage and retains its best valid
+map; subsequent stage diagnostics mark it skipped. Other frames continue.
+Converged and max_iterations statuses allow continuation. Summary status
+preserves the original failure; the stages subtree contains separate datasets
+so stages can have different pyramid schedules without padding or loss
+comparisons between models. An implicit first-frame reference stays unchanged.
+Slice pairs optimize only their intrinsic orthonormal i/j plane, leaving its normal
+fixed. Linear models share their optimizer; SyN shares preprocessing, physical
+sampling, output contracts and independent convergence monitoring.
+align_planes explicitly assumes corresponding sections: align centers and
+unoriented plane normals, then refine in-plane. Centering alone corrects
+parallel-plane offsets, not tilt. Translation cannot align nonparallel planes.
+Mixed slice/volume fitting always uses the caller's native fixed grid, without
+reversing roles or replicating slices. Rigid has six pose parameters. Affine
+retains nine tangent/translation parameters: unit orthogonal normal completion
+constrains the physical slice-to-volume map, inverted when moving is the slice.
+Unidentifiable affine normal scale/shear seeds are rejected. Mixed fits use the
+geometric fixed-image pivot; moments changes the seed, not that pivot.
+Mixed source support is half-open [-0.5, size-0.5) on every voxel axis, with
+border-clamped interpolation. A singleton axis has constant intensity over its
+finite voxel extent, not measured through-plane variation. An empty moving-slice
+support mask warns. valid_fraction and output_valid_fraction (when present)
+describe the same fixed-grid domain, not confidence or anatomical correctness.
+Swapping inputs changes the fitting problem and need not return inverse poses.
+Exported transforms retain the fixed-world-to-moving-world pull convention.
+Pyramid levels derive directly from the prepared native fitting images.
+Linear world matrices and both SyN halfway fields carry between levels;
+physical pivots remain fixed. Each level starts fresh optimizer and
+convergence state, with a new best-loss baseline. Failed/coarsely converged
+frames are retried at the next level. SyN field interpolation uses physical
+components without voxel-size scaling, zeros outside coarse field support
+and fixed native boundaries. Invalid interpolated fields are rejected with
+invalid_transform and zero residual fields before any finer-level retry.
+Native images are resampled only for final output, regardless of final shrink.
+SyN operates on two independent halfway fields and composes them through
+numerically estimated inverses. It returns the best usable halfway-metric
+state, not necessarily its last trial; endpoint ncc_squared is a separate
+diagnostic. Positive sampled Jacobians are enforced for accepted states but
+are not a proof of global invertibility; inverse_error reports two-sided
+residual-map error on the fixed virtual lattice, before the affine seed.
+SyN reports invalid_transform in two cases: a candidate update with a
+nonpositive sampled Jacobian stops the frame but keeps its best accepted
+fields, which are exported and resampled; a final composition failure
+discards the fields and falls back to the seed. Compare n_iterations or the
+exported residual to tell them apart.
+Separate arbitrary ITK-style pre-transform chains remain unsupported.
+Fewer than two valid sample centers flags insufficient overlap; zero/invalid
+variance flags an invalid metric. No fixed coverage percentage is required.
+valid_fraction reports coverage, not confidence: tiny overlaps can give
+misleading correlations or fail to identify the transform. Physical scaling
+uses minimum fixed spacing and RMS lever arms, not ITK's estimator.
+Affine candidates with normalized |determinant| &lt;= 1e-8 or a changed orientation
+sign stop only that frame with invalid_transform, retaining its best valid pose.
+Normalization divides the linear map by its largest absolute entry first.
+This guard prevents numerical singularity, not implausible anatomical scaling.
+The default convergence threshold was calibrated on rigid slices, not affine
+models or general 3D.</p>
+<p>Convergence follows ITK v4's accumulated-absolute-energy normalization and
+first-order B-spline window gradient, checked before the next Adam update.
+Each frame has independent metric history, Adam moments, clock and stopping
+state. Before each update, one batch-wide status check determines whether
+any frame still needs fitting. On CUDA this synchronizes the stream.
+Fitting images, NCC/MI statistics and SyN working fields use float32 with native
+grid_sample fitting interpolation. Physical geometry and linear pose parameters
+use float64, as do final SyN inversion and exported displacements. Benchmark accuracy is measured against known
+truth independently for each device, not by cross-device map agreement.
+Original float64 and integer images are resampled in float64, other images in
+float32, then restored to their original dtype. Integer results use nearest-even
+rounding and range clipping. Metrics exclude invalid sample centers; outside
+output values use each original moving frame's minimum.</p>
+</details>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="voxreg.Stage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">Stage</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#voxreg.Stage" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Specify a model and explicit overrides for one registration stage.</p>
+<p>Unset options inherit the corresponding shared register argument. Shared
+arguments in turn default to the existing model settings. Sequence options
+are copied to tuples; inputs and this specification are not modified.
+Moving/fixed winsorization and intensity scaling are shared across stages
+and always start from original intensities, never preceding fitting images.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.transform">transform</span></code></b>
+              (<code>{&#39;translation&#39;, &#39;rigid&#39;, &#39;affine&#39;, &#39;syn&#39;}</code>)
+          –
+          <div class="doc-md-description">
+            <p>Model fitted at this stage. Pipelines follow this order, skipping models
+as needed. Repeated or decreasing-complexity stages are unsupported.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.max_iterations">max_iterations</span></code></b>
+              (<code>int or sequence of int, optional</code>)
+          –
+          <div class="doc-md-description">
+            <p>Maximum updates per frame per pyramid level.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.shrink_factors">shrink_factors</span></code></b>
+              (<code>sequence of int, optional</code>)
+          –
+          <div class="doc-md-description">
+            <p>Coarse-to-fine downsampling factors.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.smoothing_sigmas">smoothing_sigmas</span></code></b>
+              (<code>sequence of float, optional</code>)
+          –
+          <div class="doc-md-description">
+            <p>Gaussian image smoothing standard deviations in mm, one per level.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.learning_rate">learning_rate</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>Model-specific optimizer step size.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.convergence_window_size">convergence_window_size</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>Number of level-local objective values in the convergence window.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.convergence_minimum_value">convergence_minimum_value</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>Threshold for the normalized convergence trend.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.metric">metric</span></code></b>
+              (<code>({&#39;ncc&#39;, &#39;local_ncc&#39;, &#39;mi&#39;}, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>Override the shared objective. Unset inherits the shared metric setting.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.mi_bins">mi_bins</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>Number of Mattes MI histogram bins, from 5 through 256.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.syn_cc_radius">syn_cc_radius</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>SyN rectangular CC window radius in current-level voxels.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.syn_update_sigma">syn_update_sigma</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>SyN update smoothing standard deviation in current-level voxels.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.Stage.syn_total_sigma">syn_total_sigma</span></code></b>
+              (<code>(<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#float">float</a>, optional)</code>)
+          –
+          <div class="doc-md-description">
+            <p>SyN total-field smoothing standard deviation in current-level voxels.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="voxreg.RegistrationUpdate" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">RegistrationUpdate</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#voxreg.RegistrationUpdate" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Live optimizer state passed to the <code>register</code> callback.</p>
+<p>The update is only valid during the callback call. Arrays in the scalar fields
+are owned copies; images are copied from the fitting device only when
+<code>get_images</code> is called.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.RegistrationUpdate.frame_indices">frame_indices</span></code></b>
+              (<code>(batch,) numpy.ndarray</code>)
+          –
+          <div class="doc-md-description">
+            <p>Recording-wide moving frame indices of the current batch.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.RegistrationUpdate.n_iterations">n_iterations</span></code></b>
+              (<code>(batch,) numpy.ndarray</code>)
+          –
+          <div class="doc-md-description">
+            <p>Optimizer updates taken by each frame at the current pyramid level.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="voxreg.RegistrationUpdate.objective">objective</span></code></b>
+              (<code>(batch,) numpy.ndarray</code>)
+          –
+          <div class="doc-md-description">
+            <p>Trial objective of each frame; lower is better, NaN where unusable.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <ul>
+          <li class="doc-section-item field-body">
+            <b><code><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_images&lt;/span&gt; (&lt;code&gt;voxreg.RegistrationUpdate.get_images&lt;/code&gt;)" href="./#voxreg.RegistrationUpdate.get_images">get_images</a></code></b>
+            –
+            <div class="doc-md-description">
+              <p>Copy the current trial images to the CPU.</p>
+            </div>
+          </li>
+    </ul>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="voxreg.RegistrationUpdate.get_images" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">get_images</span>
+
+
+<a href="#voxreg.RegistrationUpdate.get_images" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_images</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.NDArray&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.NDArray">NDArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.NDArray&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.NDArray">NDArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.NDArray&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.NDArray">NDArray</a></span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Copy the current trial images to the CPU.</p>
+<p>Images lie on the current fitting pyramid grid, with fitting intensity
+conditioning. Planar recordings drop the singleton <code>k</code> axis, so spatial
+axes are <code>(J, I)</code> for a single slice and <code>(K, J, I)</code> otherwise. Linear
+stages show the trial endpoint; SyN shows both trial halfway-space
+images. Computed only when called, so callbacks that ignore images add no
+transfers.</p>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>fixed</code></b> (              <code>(batch, [K,] J, I) numpy.ndarray</code>
+)          –
+          <div class="doc-md-description">
+            <p>Float32 fixed image for each frame, warped to halfway space by SyN.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>moving</code></b> (              <code>(batch, [K,] J, I) numpy.ndarray</code>
+)          –
+          <div class="doc-md-description">
+            <p>Float32 trial moving image for each frame.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>valid</code></b> (              <code>(batch, [K,] J, I) numpy.ndarray</code>
+)          –
+          <div class="doc-md-description">
+            <p>Boolean support mask shared by the two images.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+  
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright © 2026 The ConfUSIus developers
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://github.com/confusius-tools/voxreg" target="_blank" rel="noopener" title="voxreg on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://pypi.org/project/voxreg/" target="_blank" rel="noopener" title="voxreg on PyPI" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://discord.gg/mZd87tgmy2" target="_blank" rel="noopener" title="Functional Ultrasound Imaging on Discord" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M492.5 69.8c-.2-.3-.4-.6-.8-.7-38.1-17.5-78.4-30-119.7-37.1-.4-.1-.8 0-1.1.1s-.6.4-.8.8c-5.5 9.9-10.5 20.2-14.9 30.6-44.6-6.8-89.9-6.8-134.4 0-4.5-10.5-9.5-20.7-15.1-30.6-.2-.3-.5-.6-.8-.8s-.7-.2-1.1-.2C162.5 39 122.2 51.5 84.1 69c-.3.1-.6.4-.8.7C7.1 183.5-13.8 294.6-3.6 404.2c0 .3.1.5.2.8s.3.4.5.6c44.4 32.9 94 58 146.8 74.2.4.1.8.1 1.1 0s.7-.4.9-.7c11.3-15.4 21.4-31.8 30-48.8.1-.2.2-.5.2-.8s0-.5-.1-.8-.2-.5-.4-.6-.4-.3-.7-.4c-15.8-6.1-31.2-13.4-45.9-21.9-.3-.2-.5-.4-.7-.6s-.3-.6-.3-.9 0-.6.2-.9.3-.5.6-.7c3.1-2.3 6.2-4.7 9.1-7.1.3-.2.6-.4.9-.4s.7 0 1 .1c96.2 43.9 200.4 43.9 295.5 0 .3-.1.7-.2 1-.2s.7.2.9.4c2.9 2.4 6 4.9 9.1 7.2.2.2.4.4.6.7s.2.6.2.9-.1.6-.3.9-.4.5-.6.6c-14.7 8.6-30 15.9-45.9 21.8-.2.1-.5.2-.7.4s-.3.4-.4.7-.1.5-.1.8.1.5.2.8c8.8 17 18.8 33.3 30 48.8.2.3.6.6.9.7s.8.1 1.1 0c52.9-16.2 102.6-41.3 147.1-74.2.2-.2.4-.4.5-.6s.2-.5.2-.8c12.3-126.8-20.5-236.9-86.9-334.5zm-302 267.7c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.4 59.2-52.8 59.2m195.4 0c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.2 59.2-52.8 59.2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      
+<div class="md-progress" data-md-component="progress" role="progressbar" aria-label="Loading"></div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.tabs","navigation.sections","navigation.expand","navigation.path","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.tracking","toc.follow","search.highlight","content.code.copy","content.code.annotate","content.tooltips","content.footnote.tooltips","content.action.copy"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>

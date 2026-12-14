@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/api/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/api/geometry/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/api/lazy/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/api/registration/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/api/resampling/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/citing/</loc>
+      </url>
+      <url>
+        <loc>https://confusius.tools/voxreg/dev/contributing/</loc>
+      </url>
+</urlset>
