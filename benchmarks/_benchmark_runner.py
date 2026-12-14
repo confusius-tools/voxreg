@@ -383,13 +383,15 @@ def _main(
         or (args.batch_size is not None and args.batch_size < 1)
     ):
         parser.error("runs, threads and batch-size must be positive")
+    ids = [c["id"] for c in configs()]
+    unmatched = [p for p in args.configs if not fnmatch.filter(ids, p)]
+    if unmatched:
+        parser.error(f"No configurations match --configs {' '.join(unmatched)}")
     cases = [
         c
         for c in configs()
         if any(fnmatch.fnmatchcase(c["id"], pattern) for pattern in args.configs)
     ]
-    if not cases:
-        parser.error("No configurations match --configs")
     if args.list:
         print("\n".join(c["id"] for c in cases))
         return 0
