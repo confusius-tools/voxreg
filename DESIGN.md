@@ -286,8 +286,10 @@ smoothing applies only to the default sigma 1.5/0.5 kernels on nondifferentiable
 calls; other sigmas use the field dtype.
 
 Float32 NCC uses aligned global reductions and local pooling sums with
-roundoff-aware variance guards. Local NCC first removes each frame's masked mean,
-computed in float64, so raw window moments do not cancel for large offsets. SyN rejects lattices that become nonfinite or
+roundoff-aware variance guards. Local NCC window moments are raw sums, as in
+FireANTs; preparation maps its inputs to [0, 1] so they do not cancel for bright
+backgrounds. A per-frame mean shift made flat backgrounds sit at the float32 variance
+guard, so batch-dependent rounding changed SyN results. SyN rejects lattices that become nonfinite or
 singular in float32 working arithmetic rather than silently corrupting fields.
 Independent moving/fixed intensity transforms affect fitting only; original
 inputs are never modified. Preparation evaluates magnitude log1p/power in float64

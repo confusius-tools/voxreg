@@ -44,7 +44,7 @@ runner the job is skipped.
   and local NCC, both SyN halfway pulls, per-frame motion masks and empty ROIs.
 - **Metrics.** Mattes MI against ITK and an independent histogram oracle,
   including moving-side finite differences; global and local NCC against naive
-  references, including float32 local NCC under large intensity offsets.
+  references.
 - **Intensity conditioning.** log1p/power transforms and winsorization against
   independent NumPy calculations, across NCC/MI, every model, staged pyramids,
   masks, signed inputs, zeros, overflow and low contrast; native moments and output
