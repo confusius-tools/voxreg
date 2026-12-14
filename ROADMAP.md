@@ -19,3 +19,7 @@ then stop for review and a separate commit.
   native grids, set quality limits for each workflow, then measure how intensity
   preprocessing, mutual information and coarse-to-fine fitting affect accuracy and
   runtime. [Real-data evidence and limits](VALIDATION.md#real-data-comparisons-historical)
+- **B-spline registration.** Add a free-form B-spline stage producing the
+  voxeldata `BSpline` transform type, so ConfUSIus can drop SimpleITK. SimpleITK
+  remains a dev-only reference for transform evaluation tests. Depends on the
+  voxeldata transform types; see the transform types design doc.
