@@ -59,6 +59,7 @@ class RegistrationSettings:
     syn_cc_radius: int = 2
     syn_update_sigma: float = 1.5
     syn_total_sigma: float = 0.5
+    bspline_mesh_size: int | Sequence[int] = 10
     convergence_window_size: int = 50
     convergence_minimum_value: float = 1e-06
     device: Literal["auto", "cpu", "cuda"] = "cpu"
@@ -453,9 +454,10 @@ def choose_batch_size(
         return min(frames, 32)
     planar = moving.sizes["k"] == fixed.sizes["k"] == 1
     # Ref20 benefits from large linear batches; larger SyN/volume batches do not.
-    cap = 256 if planar and transform != "syn" else 32
+    deformable = transform in ("syn", "bspline")
+    cap = 256 if planar and not deformable else 32
     voxels = max(moving.size // frames, fixed.size)
-    bytes_per_voxel = (1536 if planar else 3072) if transform == "syn" else 512
+    bytes_per_voxel = (1536 if planar else 3072) if deformable else 512
     free, _ = torch.cuda.mem_get_info()
     reusable = torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
     # Leave half the available capacity for workspaces, fragmentation and other users.

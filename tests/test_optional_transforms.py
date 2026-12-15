@@ -6,7 +6,7 @@ import xarray as xr
 from registration_options import RegistrationOptions
 from result_transforms import get_transform_array
 
-from voxreg import Affine, Composite, linear, register, syn
+from voxreg import Affine, Composite, deformable, linear, register, syn
 
 
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine", "syn"])
@@ -50,7 +50,8 @@ def test_optional_transforms(
         )
 
     for name in ("label_displacement", "label_matrices"):
-        monkeypatch.setattr(syn, name, unexpected)
+        monkeypatch.setattr(deformable, name, unexpected)
+    monkeypatch.setattr(syn, "label_displacement", unexpected)
     if model != "syn":
         monkeypatch.setattr(linear, "build_world_matrices", unexpected)
     omitted = register(moving, target, **options)

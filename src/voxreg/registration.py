@@ -94,7 +94,7 @@ def register(
     moving: xr.DataArray,
     fixed: xr.DataArray | None = None,
     *,
-    transform: Literal["translation", "rigid", "affine", "syn"]
+    transform: Literal["translation", "rigid", "affine", "syn", "bspline"]
     | Stage
     | Sequence[str | Stage] = "rigid",
     fixed_mask: xr.DataArray | None = None,
@@ -120,6 +120,7 @@ def register(
     syn_cc_radius: int = 2,
     syn_update_sigma: float = 1.5,
     syn_total_sigma: float = 0.5,
+    bspline_mesh_size: int | Sequence[int] = 10,
     convergence_window_size: int = 50,
     convergence_minimum_value: float = 1e-6,
     device: Literal["auto", "cpu", "cuda"] = "auto",
@@ -160,9 +161,15 @@ def register(
         seed and a residual displacement field on the fixed grid. Working fields
         use float32; physical geometry, final inversion and exported
         displacements retain float64.
+        B-spline fits a cubic `BSpline` on a control lattice spanning the
+        fixed image (see `bspline_mesh_size`), with ITK `BSplineTransform`
+        semantics, behind the affine seed, which stays fixed. Coefficients use
+        per-frame Adam and the same mesh at every pyramid level; sampled
+        Jacobians must stay positive. It has the same dimensional rules as SyN,
+        and its forward output composes the affine seed and the B-spline.
         A nonempty sequence runs increasing-complexity stages (translation,
-        rigid, affine, syn), skipping models as needed. Repeated or reversed
-        stages are rejected; SyN must be last. Stage specifications override
+        rigid, affine, then syn or bspline), skipping models as needed. Repeated
+        or reversed stages are rejected; SyN or B-spline must be last. Stage specifications override
         shared fitting options, while strings inherit them. Shared syn_ settings
         apply only to SyN in pipelines containing it. No preset is selected.
     fixed_mask : xarray.DataArray, optional
@@ -248,7 +255,8 @@ def register(
         Fitting objective. If not provided, linear models use global squared NCC
         and SyN uses rectangular local squared NCC. Explicit ncc selects global
         squared NCC for any model. local_ncc explicitly selects SyN local NCC.
-        mi selects Mattes mutual information for translation, rigid and affine.
+        mi selects Mattes mutual information for translation, rigid, affine and
+        bspline; B-spline otherwise uses global squared NCC.
         MI maps each native fitting image's min/max to [0, 1] after intensity
         preprocessing and before pyramid smoothing. Ranges include intensities
         outside ROIs and stay fixed during fitting. Original intensities and
@@ -270,7 +278,8 @@ def register(
         and diagnostics are unchanged. Read them with `result.vr.forward` and
         `result.vr.inverse`. Linear models return `Affine` matrices; SyN returns
         `Composite` transforms of the affine seed and a residual
-        `DisplacementField` on the fixed grid.
+        `DisplacementField` on the fixed grid; B-spline's forward composite holds
+        a `BSpline` instead, and its inverse residual is a fixed-grid field.
         Warning: the two float64, three-component SyN residual fields require
         12x the uncompressed fixed-grid storage of a float32 recording (48 bytes
         per voxel versus 4). For example, a 525 MB recording on its own grid needs
@@ -310,6 +319,7 @@ def register(
         Step size in physically scaled parameters. Affine coefficients use
         minimum spacing divided by the fixed-domain RMS input-axis lever arm.
         For SyN this bounds each halfway update's maximum voxel-coordinate norm.
+        For B-spline it is the Adam step of coefficients in native fixed voxels.
     syn_cc_radius : int, default: 2
         Positive local NCC neighborhood radius in active voxel axes, using a
         uniformly weighted rectangular window of width 2 * syn_cc_radius + 1.
@@ -328,6 +338,11 @@ def register(
         Zero disables the smoothing but still fixes the field boundary, unlike
         ITK, which skips both. Applies only to SyN; other models require
         the default value. Units are current-level voxels, not mm.
+    bspline_mesh_size : int or sequence of int, default: 10
+        B-spline mesh cells along k, j and i, or one count for every axis, as
+        ITK's `transformDomainMeshSize`. The control lattice has `mesh + 3`
+        points per axis and spans the fixed image's voxel edges; planes ignore
+        the k count. Applies only to B-spline; other models require the default.
     convergence_window_size : int, default: 50
         ITK-style metric-history window, at least two values. A window larger
         than a level's iteration budget disables convergence checks at that level.
@@ -536,6 +551,7 @@ def register(
         syn_cc_radius=syn_cc_radius,
         syn_update_sigma=syn_update_sigma,
         syn_total_sigma=syn_total_sigma,
+        bspline_mesh_size=bspline_mesh_size,
         convergence_window_size=convergence_window_size,
         convergence_minimum_value=convergence_minimum_value,
         device=device,
@@ -591,9 +607,10 @@ def execute_registration(
         "rigid",
         "affine",
         "syn",
+        "bspline",
     ):
         raise ValueError(
-            "transform must be translation, rigid, affine or syn. Euler transforms belong to the rigid family."
+            "transform must be translation, rigid, affine, syn or bspline. Euler transforms belong to the rigid family."
         )
     result = run_stage(moving, fixed, transform, settings)
     assert isinstance(result, xr.DataTree)
@@ -664,6 +681,7 @@ def run_stage(
     syn_cc_radius = settings.syn_cc_radius
     syn_update_sigma = settings.syn_update_sigma
     syn_total_sigma = settings.syn_total_sigma
+    bspline_mesh_size = settings.bspline_mesh_size
     convergence_window_size = settings.convergence_window_size
     convergence_minimum_value = settings.convergence_minimum_value
     device = settings.device
@@ -698,9 +716,10 @@ def run_stage(
         "rigid",
         "affine",
         "syn",
+        "bspline",
     ):
         raise ValueError(
-            "transform must be translation, rigid, affine or syn. Euler transforms belong to the rigid family."
+            "transform must be translation, rigid, affine, syn or bspline. Euler transforms belong to the rigid family."
         )
     spatial_input = moving.dims == VOXEL_DIMS
     if spatial_input:
@@ -716,9 +735,11 @@ def run_stage(
     same_grid = moving.coords["z"].attrs["units"] == fixed.coords["z"].attrs[
         "units"
     ] and moving.xindexes["z"].equals(fixed.xindexes["z"])
-    if transform == "syn" and (moving.sizes["k"] == 1) != (fixed.sizes["k"] == 1):
+    if transform in ("syn", "bspline") and (moving.sizes["k"] == 1) != (
+        fixed.sizes["k"] == 1
+    ):
         raise ValueError(
-            "SyN requires two native k=1 planes or two 3D volumes; mixed-dimensional deformation is unsupported."
+            "SyN and B-spline require two native k=1 planes or two 3D volumes; mixed-dimensional deformation is unsupported."
         )
     for name, data in (("moving", moving), ("fixed", fixed)):
         integer = np.issubdtype(data.dtype, np.integer)
@@ -786,6 +807,13 @@ def run_stage(
     ):
         raise ValueError(
             'syn_cc_radius, syn_update_sigma and syn_total_sigma require transform="syn" when nondefault.'
+        )
+    from voxreg.bspline import validate_mesh_size
+
+    validate_mesh_size(bspline_mesh_size)
+    if transform != "bspline" and bspline_mesh_size != 10:
+        raise ValueError(
+            'bspline_mesh_size requires transform="bspline" when nondefault.'
         )
     validate_intensity_scaling(moving_intensity_scaling, "moving_intensity_scaling")
     validate_intensity_scaling(fixed_intensity_scaling, "fixed_intensity_scaling")
@@ -909,7 +937,7 @@ def run_stage(
             "Translation cannot align nonparallel slice planes; choose rigid or affine."
         )
     plane = configure_transform(
-        plane, fixed, "affine" if transform == "syn" else transform
+        plane, fixed, "affine" if transform in ("syn", "bspline") else transform
     )
     initial = None
     if initial_transform is not None:
@@ -979,6 +1007,10 @@ def run_stage(
         from voxreg.syn import run_syn
 
         return run_syn(prepared)
+    if transform == "bspline":
+        from voxreg.bspline import run_bspline
+
+        return run_bspline(prepared)
     from voxreg.linear import run_linear
 
     return run_linear(prepared, fit_only=fit_only)

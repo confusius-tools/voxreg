@@ -7,7 +7,6 @@ field solver. No vendor implementation or optimizer source is transplanted.
 
 from dataclasses import replace
 from functools import lru_cache
-from time import perf_counter
 
 import numpy as np
 import torch
@@ -15,6 +14,7 @@ import torch.nn.functional as F
 import xarray as xr
 
 from voxreg.convergence import WindowConvergence, count_active_frames
+from voxreg.deformable import run_deformable
 from voxreg.fields import (
     check_field,
     compose_fields,
@@ -26,16 +26,13 @@ from voxreg.fields import (
 from voxreg.fields import (
     smooth_field as _smooth_field,
 )
-from voxreg.interpolation import restore_image_dtype, select_resampling_dtype
-from voxreg.masks import MetricMasks, get_mask_source
-from voxreg.metrics import compute_global_ncc, compute_local_ncc
+from voxreg.geometry import VOXEL_DIMS
+from voxreg.masks import MetricMasks
+from voxreg.metrics import compute_local_ncc
 from voxreg.preparation import PreparedRegistration
-from voxreg.progress import progress_bar
 from voxreg.results import (
     STATUS_LABELS,
-    RegistrationUpdate,
     build_output_template,
-    build_result,
 )
 from voxreg.sampling import (
     build_world_matrices,
@@ -43,15 +40,10 @@ from voxreg.sampling import (
     prepare_displaced_sampling,
     recover_initial_parameters,
     sample_prepared,
-    sample_rigid,
-    select_frame_grid,
 )
 from voxreg.transforms import (
-    Affine,
-    Composite,
     DisplacementField,
     label_displacement,
-    label_matrices,
 )
 
 
@@ -703,328 +695,81 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
     -------
     xarray.DataTree
         Original intensities, support, optional composite transforms and diagnostics.
-
-    Raises
-    ------
-    ValueError
-        If the affine seed does not preserve orientation.
     """
     settings = prepared.settings
-    batch_size = settings.batch_size
-    convergence_minimum_value = settings.convergence_minimum_value
-    convergence_window_size = settings.convergence_window_size
-    device = settings.device
-    fixed_mask = settings.fixed_mask
-    interpolation = settings.resample_interpolation
-    learning_rate = settings.learning_rate
-    callback = settings.callback
-    callback_interval = settings.callback_interval
-    moving_mask = settings.moving_mask
-    progress = settings.progress
-    return_transforms = settings.return_transforms
-    active_frames = prepared.active_frames
-    fit = prepared.fit
-    fixed = prepared.fixed
-    implicit_fixed = prepared.implicit_fixed
-    initial = prepared.initial
-    metric_function = prepared.metric_function
-    moving = prepared.moving
-    plane = prepared.plane
-    same_grid = prepared.same_grid
-    spatial_input = prepared.spatial_input
-    target = prepared.target
-    timings = prepared.timings
-    assert batch_size is not None
-    max_iterations = prepared.budgets[0]
+    radius = settings.syn_cc_radius
     update_sigma = float(settings.syn_update_sigma)
     total_sigma = float(settings.syn_total_sigma)
-    radius = settings.syn_cc_radius
-    schedule = (
-        (prepared.factors, prepared.sigmas, prepared.budgets)
-        if prepared.multiresolution
-        else None
+    options = {
+        "max_iterations": prepared.budgets[0],
+        "learning_rate": settings.learning_rate,
+        "convergence_window_size": settings.convergence_window_size,
+        "convergence_minimum_value": settings.convergence_minimum_value,
+        "update_sigma": update_sigma,
+        "total_sigma": total_sigma,
+        "radius": radius,
+        "metric_function": prepared.metric_function,
+        "callback_interval": settings.callback_interval,
+    }
+
+    def fit_batch(*inputs, moving, schedule, records, **batch):
+        """Fit one frame batch, directly or through the pyramid.
+
+        Parameters
+        ----------
+        *inputs : torch.Tensor or geometry
+            Native images, target, geometry, seed and reference frames.
+        moving : xarray.DataArray
+            Moving VoxelData of the batch.
+        schedule : tuple, optional
+            Pyramid shrink factors, sigmas and budgets.
+        records : list of dict
+            Receives per-level diagnostics.
+        **batch : object
+            Metric masks, active frames and callback.
+
+        Returns
+        -------
+        tuple
+            Dense residuals, diagnostics and the exported forward residual.
+        """
+        if schedule is None:
+            result = _fit(*inputs, **options, **batch)
+        else:
+            result = _fit_pyramid(
+                *inputs,
+                moving=moving,
+                fixed=prepared.fixed,
+                schedule=schedule,
+                records=records,
+                **options,
+                **batch,
+            )
+        return (*result, result[0])
+
+    grid_shape = tuple(
+        prepared.fixed.sizes[d]
+        for d in (("j", "i") if prepared.fixed.sizes["k"] == 1 else VOXEL_DIMS)
     )
-
-    grid = make_field_grid(fixed, device=device)
-    fixed_plane = make_grid(fixed, fixed, device=device)
-    planar = len(grid.shape) == 2
-    raw = moving.values[:, 0] if planar else moving.values
-    axes = tuple(range(1, raw.ndim))
-    dtype = select_resampling_dtype(raw.dtype, interpolation)
-    initial = (
-        np.zeros((len(raw), len(plane.parameter_scale))) if initial is None else initial
-    )
-    matrices = build_world_matrices(initial, plane)
-    if np.any(np.linalg.det(matrices[:, :3, :3]) <= 0):
-        raise ValueError("SyN affine seeds must preserve orientation.")
-    outputs, masks = [], []
-    # Batches write finished field chunks here, avoiding host concatenations.
-    forward_values = np.empty((len(raw), 3, *grid.shape)) if return_transforms else None
-    inverse_values = np.empty((len(raw), 3, *grid.shape)) if return_transforms else None
-    clocks, statuses, objectives = [], [], []
-    inverse_errors, jacobians, nccs = [], [], []
-    level_records = []
-    metric_overlaps = []
-    with progress_bar("Registering frames", len(raw), show=progress is True) as advance:
-        for first in range(0, len(raw), batch_size):
-            last = min(first + batch_size, len(raw))
-            batch_grid = select_frame_grid(plane, first, last)
-            if device == "cuda":
-                torch.cuda.synchronize()
-            start = perf_counter()
-            images = torch.tensor(fit[first:last], device=device)
-            stationary = torch.tensor(target, device=device)
-            parameters = torch.tensor(initial[first:last], device=device)
-            reference = torch.zeros(last - first, dtype=torch.bool, device=device)
-            if implicit_fixed and first == 0:
-                reference[0] = True
-            if device == "cuda":
-                torch.cuda.synchronize()
-            timings["upload"] += perf_counter() - start
-
-            def report(steps, loss, load_images, first=first, last=last):
-                """Report owned CPU arrays with recording-wide frame indices.
-
-                Parameters
-                ----------
-                steps : torch.Tensor
-                    Updates taken by each frame at the current level.
-                loss : torch.Tensor
-                    Trial objective of each frame, NaN where unusable.
-                load_images : callable
-                    Returns device halfway images and support on request.
-                first, last : int
-                    Recording-wide frame range of the batch, bound at definition.
-                """
-                assert callback is not None
-
-                def get_images():
-                    """Copy trial halfway-space snapshots to the CPU on request.
-
-                    Returns
-                    -------
-                    fixed : numpy.ndarray
-                        Fixed image in halfway space for each frame.
-                    moving : numpy.ndarray
-                        Trial moving image in halfway space for each frame.
-                    valid : numpy.ndarray
-                        Boolean support of each frame.
-                    """
-                    stationary, moved, valid = load_images()
-                    return (
-                        stationary.cpu().numpy().copy(),
-                        moved.cpu().numpy().copy(),
-                        valid.cpu().numpy().copy(),
-                    )
-
-                callback(
-                    RegistrationUpdate(
-                        np.arange(first, last, dtype=np.int64),
-                        steps.cpu().numpy().copy(),
-                        loss.double().cpu().numpy().copy(),
-                        get_images,
-                    )
-                )
-
-            start = perf_counter()
-            metric_masks = None
-            if fixed_mask is not None or moving_mask is not None:
-                metric_masks = MetricMasks(
-                    get_mask_source(fixed_mask, device),
-                    get_mask_source(moving_mask, device, first, last),
-                    fixed,
-                    batch_grid,
-                )
-            fit_method = _fit_pyramid if schedule is not None else _fit
-            pyramid_options = (
-                {
-                    "moving": moving.isel(time=slice(first, last)),
-                    "fixed": fixed,
-                    "schedule": schedule,
-                    "records": level_records,
-                }
-                if schedule is not None
-                else {}
-            )
-            forward, inverse, steps, status, objective, error, min_jacobian = (
-                fit_method(
-                    images,
-                    stationary,
-                    batch_grid,
-                    grid,
-                    fixed_plane,
-                    parameters,
-                    reference,
-                    max_iterations=max_iterations,
-                    learning_rate=learning_rate,
-                    convergence_window_size=convergence_window_size,
-                    convergence_minimum_value=convergence_minimum_value,
-                    update_sigma=update_sigma,
-                    total_sigma=total_sigma,
-                    radius=radius,
-                    metric_function=metric_function,
-                    callback=report if callback is not None else None,
-                    callback_interval=callback_interval,
-                    **(
-                        {
-                            "active_frames": torch.tensor(
-                                active_frames[first:last], device=device
-                            )
-                        }
-                        if active_frames is not None
-                        else {}
-                    ),
-                    **pyramid_options,
-                    **(
-                        {"metric_masks": metric_masks}
-                        if metric_masks is not None
-                        else {}
-                    ),
-                )
-            )
-            if device == "cuda":
-                torch.cuda.synchronize()
-            timings["optimize"] += perf_counter() - start
-            start = perf_counter()
-            with torch.no_grad():
-                original = torch.tensor(
-                    np.ascontiguousarray(raw[first:last], dtype=dtype), device=device
-                )
-                sampled, valid = sample_rigid(
-                    original,
-                    parameters,
-                    batch_grid,
-                    displacement=forward,
-                    interpolation=interpolation,
-                )
-                fills = original.amin(dim=axes).reshape(
-                    last - first, *([1] * len(axes))
-                )
-                sampled = torch.where(valid, sampled, fills)
-                if implicit_fixed:
-                    index = (slice(None),) + (None,) * len(axes)
-                    sampled = torch.where(reference[index], original, sampled)
-                    valid = valid | reference[index]
-                values = sampled.cpu().numpy()
-                outputs.append(restore_image_dtype(values, raw.dtype, interpolation))
-                masks.append(valid.cpu().numpy())
-                if return_transforms:
-                    assert forward_values is not None and inverse_values is not None
-                    # Residuals use the plane basis on slices; exports use z/y/x.
-                    forward_values[first:last] = (
-                        torch.einsum("ic,bc...->bi...", grid.basis, forward)
-                        .cpu()
-                        .numpy()
-                    )
-                    inverse_values[first:last] = (
-                        torch.einsum("ic,bc...->bi...", grid.basis, inverse)
-                        .cpu()
-                        .numpy()
-                    )
-                jacobians.append(
-                    (
-                        min_jacobian
-                        * torch.tensor(
-                            np.linalg.det(matrices[first:last, :3, :3]), device=device
-                        )
-                    )
-                    .cpu()
-                    .numpy()
-                )
-                fitted, fv = sample_rigid(
-                    images, parameters, batch_grid, displacement=forward
-                )
-                if metric_masks is not None:
-                    fv = metric_masks.apply(fv, parameters, forward)
-                    metric_overlaps.append(fv.float().flatten(1).mean(1).cpu().numpy())
-                loss, meaningful = compute_global_ncc(fitted, stationary, fv)
-                nccs.append(torch.where(meaningful, -loss, torch.nan).cpu().numpy())
-                clocks.append(steps.cpu().numpy())
-                statuses.append(status.cpu().numpy())
-                objectives.append(objective.cpu().numpy())
-                inverse_errors.append(error.cpu().numpy())
-            timings["resample_download"] += perf_counter() - start
-            if progress is True:
-                advance(last - first)
-            elif callable(progress):
-                progress(last, len(raw))
-    template = build_output_template(moving, fixed, same_grid)
-    values, validity = np.concatenate(outputs), np.concatenate(masks)
-    transforms = inverse_transforms = None
-    if return_transforms:
-        assert forward_values is not None and inverse_values is not None
-        forward, inverse = forward_values, inverse_values
-        if planar:
-            forward, inverse = forward[:, :, None], inverse[:, :, None]
-        seeds = label_matrices(matrices, moving.time)
-        lattice = template.isel(time=0, drop=True)
-        # Both residuals live on the fixed grid: the forward pull is A(p + u(p))
-        # and the inverse pull is r + v(r) with r = A^-1(q).
-        transforms = Composite(
-            (
-                Affine(seeds),
-                DisplacementField(label_displacement(forward, lattice, moving.time)),
-            )
-        )
-        inverse_transforms = Composite(
-            (
-                DisplacementField(label_displacement(inverse, lattice, moving.time)),
-                Affine(seeds.copy(data=np.linalg.inv(matrices))),
-            )
-        )
-    diagnostics = xr.Dataset(
-        {
-            "objective": ("time", np.concatenate(objectives)),
-            "ncc_squared": ("time", np.concatenate(nccs)),
-            "n_iterations": ("time", np.concatenate(clocks)),
-            "status": ("time", STATUS_LABELS[np.concatenate(statuses)]),
-            "valid_fraction": ("time", validity.reshape(len(raw), -1).mean(axis=1)),
-            "min_jacobian": ("time", np.concatenate(jacobians)),
-            "inverse_error": (
-                "time",
-                np.concatenate(inverse_errors),
-                {
-                    "units": "voxel-coordinate norm",
-                    "domain": "fixed virtual grid; residual maps before affine seed",
-                },
-            ),
-        },
-        coords={"time": moving.time},
+    template = build_output_template(
+        prepared.moving, prepared.fixed, prepared.same_grid
+    ).isel(time=0, drop=True)
+    return run_deformable(
+        prepared,
+        name="SyN",
+        fit_batch=fit_batch,
+        export_shape=grid_shape,
+        build_forward=lambda values, time: DisplacementField(
+            label_displacement(values, template, time)
+        ),
         attrs={
-            "transform": "syn",
-            "batch_size": batch_size,
-            "device": device,
             "metric": (
                 "negative squared local NCC"
-                if metric_function is None
+                if prepared.metric_function is None
                 else "negative squared global NCC"
             ),
             "cc_radius": radius,
             "update_sigma_voxels": update_sigma,
             "total_sigma_voxels": total_sigma,
-            "timings_seconds": timings,
-            "regularity": "positive sampled Jacobians are checked; not a proof of global invertibility",
-            "inverse_error_note": "sampled inverse is approximate; two-sided residual is reported, not forced to zero",
         },
-    )
-    if metric_overlaps:
-        diagnostics["roi_valid_fraction"] = (
-            "time",
-            np.concatenate(metric_overlaps),
-            {
-                "domain": "native fixed image; endpoint ROI intersection with geometric support"
-            },
-        )
-    if schedule is not None:
-        from voxreg.pyramid import add_level_diagnostics
-
-        add_level_diagnostics(diagnostics, level_records, *schedule)
-    return build_result(
-        template,
-        values,
-        validity,
-        transforms,
-        diagnostics,
-        inverse_transforms,
-        spatial_input,
     )

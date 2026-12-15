@@ -19,7 +19,12 @@ from dask import delayed
 from dask.highlevelgraph import HighLevelGraph, MaterializedLayer
 from filelock import FileLock
 
-from voxreg.geometry import VOXEL_DIMS, WORLD_DIMS, validate_registration_geometry
+from voxreg.geometry import (
+    VOXEL_DIMS,
+    WORLD_DIMS,
+    position_to_world,
+    validate_registration_geometry,
+)
 from voxreg.interpolation import Interpolation
 from voxreg.preparation import RegistrationSettings, resolve_device
 from voxreg.progress import enable_lazy_progress
@@ -28,6 +33,7 @@ from voxreg.results import assemble_result_tree, build_output_template
 from voxreg.stages import Stage, resolve_stages
 from voxreg.transforms import (
     Affine,
+    BSpline,
     Composite,
     DisplacementField,
     Transform,
@@ -543,7 +549,7 @@ def _diagnostics(
         schema[f"batch_{phase}_seconds"] = (("time",), np.float64)
     planar = moving.sizes["k"] == fixed.sizes["k"] == 1
     mixed = (moving.sizes["k"] == 1) != (fixed.sizes["k"] == 1)
-    if model == "syn":
+    if model in ("syn", "bspline"):
         for name in ("ncc_squared", "min_jacobian", "inverse_error"):
             schema[name] = (("time",), np.float64)
     else:
@@ -652,7 +658,7 @@ def _diagnostics(
     if "roi_valid_fraction" in data:
         data.roi_valid_fraction.attrs["domain"] = (
             "native fixed image; endpoint ROI intersection with geometric support"
-            if model == "syn"
+            if model in ("syn", "bspline")
             else "native fixed image; ROI intersection with geometric support"
         )
     if isinstance(settings.initialization, str):
@@ -664,11 +670,24 @@ def _diagnostics(
             objective_units="nats",
             mi_range="native per-image min/max mapped to [0, 1] before pyramid smoothing",
         )
-    if model == "syn":
+    if model == "bspline":
+        from voxreg.bspline import make_control_lattice, validate_mesh_size
+
+        lattice = make_control_lattice(fixed, settings.bspline_mesh_size)
         data.attrs.update(
-            cc_radius=settings.syn_cc_radius,
-            update_sigma_voxels=settings.syn_update_sigma,
-            total_sigma_voxels=settings.syn_total_sigma,
+            mesh_size=list(validate_mesh_size(settings.bspline_mesh_size)),
+            control_spacing_mm=np.linalg.norm(
+                position_to_world(lattice)[:3, :3], axis=0
+            ).tolist(),
+        )
+    if model in ("syn", "bspline"):
+        if model == "syn":
+            data.attrs.update(
+                cc_radius=settings.syn_cc_radius,
+                update_sigma_voxels=settings.syn_update_sigma,
+                total_sigma_voxels=settings.syn_total_sigma,
+            )
+        data.attrs.update(
             regularity="positive sampled Jacobians are checked; not a proof of global invertibility",
             inverse_error_note="sampled inverse is approximate; two-sided residual is reported, not forced to zero",
         )
@@ -886,10 +905,22 @@ def register_lazy(
             lattice = template.isel(time=0, drop=True)
             return DisplacementField(label_displacement(values, lattice, moving.time))
 
-        if model == "syn":
+        if model == "bspline":
+            from voxreg.bspline import make_control_lattice
+
+            lattice = make_control_lattice(target, final_settings.bspline_mesh_size)
+            values = assemble("forward/1/coefficients", (3, *lattice.shape), np.float64)
+            forward = Composite(
+                (
+                    matrices("forward/0/matrix"),
+                    BSpline(label_displacement(values, lattice, moving.time)),
+                )
+            )
+        elif model == "syn":
             forward = Composite(
                 (matrices("forward/0/matrix"), displacement("forward/1/displacement"))
             )
+        if model in ("syn", "bspline"):
             inverse = Composite(
                 (displacement("inverse/0/displacement"), matrices("inverse/1/matrix"))
             )
@@ -963,7 +994,6 @@ def sample_displacement_lazy(
     ValueError
         If device settings or transform chunk bounds are invalid.
     """
-    from voxreg.geometry import position_to_world
 
     if device not in ("auto", "cpu", "cuda"):
         raise ValueError("device must be auto, cpu or cuda.")

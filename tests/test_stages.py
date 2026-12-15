@@ -175,7 +175,7 @@ def test_intermediate_slice_overlap_matches_returned_masks(
 def test_pipeline_samples_original_only_once(
     linear_pair_factory, monkeypatch, terminal
 ):
-    from voxreg import linear, syn
+    from voxreg import deformable, linear
 
     fixed, moving, _ = linear_pair_factory(True, "rigid")
     moving = moving.copy(data=moving.values.astype(np.float64))
@@ -195,7 +195,7 @@ def test_pipeline_samples_original_only_once(
         return original_sample(images, *args, **kwargs)
 
     monkeypatch.setattr(linear, "sample_rigid", observe)
-    monkeypatch.setattr(syn, "sample_rigid", observe)
+    monkeypatch.setattr(deformable, "sample_rigid", observe)
     monkeypatch.setattr(torch.Tensor, "numpy", observe_export)
     models = (
         ("translation", "rigid", "affine")

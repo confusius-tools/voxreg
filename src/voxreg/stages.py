@@ -27,7 +27,7 @@ class Stage:
 
     Attributes
     ----------
-    transform : {"translation", "rigid", "affine", "syn"}
+    transform : {"translation", "rigid", "affine", "syn", "bspline"}
         Model fitted at this stage. Pipelines follow this order, skipping models
         as needed. Repeated or decreasing-complexity stages are unsupported.
     max_iterations : int or sequence of int, optional
@@ -52,9 +52,11 @@ class Stage:
         SyN update smoothing standard deviation in current-level voxels.
     syn_total_sigma : float, optional
         SyN total-field smoothing standard deviation in current-level voxels.
+    bspline_mesh_size : int or sequence of int, optional
+        B-spline mesh cells along k, j and i, or one count for every axis.
     """
 
-    transform: Literal["translation", "rigid", "affine", "syn"]
+    transform: Literal["translation", "rigid", "affine", "syn", "bspline"]
     _: KW_ONLY
     max_iterations: int | Sequence[int] | None = None
     shrink_factors: Sequence[int] | None = None
@@ -67,10 +69,16 @@ class Stage:
     syn_cc_radius: int | None = None
     syn_update_sigma: float | None = None
     syn_total_sigma: float | None = None
+    bspline_mesh_size: int | Sequence[int] | None = None
 
     def __post_init__(self):
         """Own sequence specifications without mutating the caller's lists."""
-        for name in ("max_iterations", "shrink_factors", "smoothing_sigmas"):
+        for name in (
+            "max_iterations",
+            "shrink_factors",
+            "smoothing_sigmas",
+            "bspline_mesh_size",
+        ):
             value = getattr(self, name)
             if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
                 object.__setattr__(self, name, tuple(value))
@@ -127,16 +135,19 @@ def resolve_stages(
     if not stages:
         raise ValueError("transform stage sequence must not be empty.")
     stages = tuple(
-        Stage(cast(Literal["translation", "rigid", "affine", "syn"], stage))
+        Stage(cast(Literal["translation", "rigid", "affine", "syn", "bspline"], stage))
         if isinstance(stage, str)
         else stage
         for stage in stages
     )
-    order = {"translation": 0, "rigid": 1, "affine": 2, "syn": 3}
+    order = {"translation": 0, "rigid": 1, "affine": 2, "syn": 3, "bspline": 3}
     previous = -1
     resolved = []
     has_syn = any(
         isinstance(stage, Stage) and stage.transform == "syn" for stage in stages
+    )
+    has_bspline = any(
+        isinstance(stage, Stage) and stage.transform == "bspline" for stage in stages
     )
     for stage in stages:
         if (
@@ -145,12 +156,12 @@ def resolve_stages(
             or stage.transform not in order
         ):
             raise ValueError(
-                "Each transform stage must be translation, rigid, affine, syn or a Stage specification."
+                "Each transform stage must be translation, rigid, affine, syn, bspline or a Stage specification."
             )
         rank = order[stage.transform]
         if rank <= previous:
             raise ValueError(
-                "Stages must increase in complexity: translation, rigid, affine, syn; SyN must be last."
+                "Stages must increase in complexity: translation, rigid, affine, then syn or bspline; SyN or B-spline must be last."
             )
         previous = rank
         options = shared
@@ -163,6 +174,12 @@ def resolve_stages(
             name.startswith("syn_") for name in overrides
         ):
             raise ValueError("Stage syn_ options require transform='syn'.")
+        if stage.transform != "bspline":
+            if "bspline_mesh_size" in overrides:
+                raise ValueError("Stage bspline_ options require transform='bspline'.")
+            if has_bspline:
+                # Shared mesh settings apply only to the B-spline stage.
+                options = replace(options, bspline_mesh_size=10)
         options = replace(options, **overrides)
         # Validate every effective stage configuration before fitting the first one.
         run_stage(moving, fixed, stage.transform, options, validate_only=True)

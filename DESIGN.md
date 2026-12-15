@@ -72,6 +72,7 @@ zero outside the control region where ITK's `BSplineTransform` evaluates them.
 | Rigid | 3 | 6 | 6 |
 | Affine | 6 | 12 | 9 |
 | SyN | Two 2-component halfway fields | Two 3-component halfway fields | Unsupported |
+| B-spline | 2-component coefficients on a single-slice lattice | 3-component coefficients on a 3D lattice | Unsupported |
 
 **Linear models** share preprocessing, per-frame metrics (global squared NCC by default), Adam,
 convergence and final resampling. Translations are physically scaled center shifts;
@@ -114,6 +115,22 @@ See [validation limits](VALIDATION.md).
 Both halfway fields are fixed at the first and last sample of every axis. SyN
 therefore requires one or at least three fixed samples along each axis at every
 pyramid level; an axis with two samples could not deform and is rejected.
+
+**B-spline** follows ITK's `BSplineTransform` registration as ConfUSIus used it
+through SimpleITK: one asymmetric cubic B-spline behind a fixed affine seed,
+optimized for global squared NCC (default) or Mattes MI. The control lattice
+spans the fixed image's voxel edges with `bspline_mesh_size` cells per axis and
+`mesh + 3` points, as `BSplineTransformInitializer` builds it without its small
+margin; planes use one control slice. The mesh is the same at every pyramid level,
+like ConfUSIus's default, so coefficients carry across levels unchanged. Fitting
+grids are axis-aligned with the lattice, so displacements are three small
+per-axis weight matrices applied to the coefficients. Coefficients use per-frame
+Adam in native fixed voxels, like linear parameters, rather than ITK's gradient
+descent with estimated scales. There is no regularizer; like SyN, sampled
+Jacobians must stay positive, and frames that would fold stop at their best
+valid state. The inverse is the fixed-grid numerical inverse of the native dense
+field, from SyN's solver. `deformable.py` holds the recording loop both models
+share.
 
 ### Relation to ITK/ANTs and FireANTs SyN
 
@@ -474,7 +491,9 @@ precision, optimizers, masks, convergence or output conventions.
 | [results.py](src/voxreg/results.py) | Registration results, the `.vr` result accessor, shared status labels and native-grid output assembly |
 | [linear.py](src/voxreg/linear.py) | Translation/rigid/affine optimizer, pyramid refinement and output diagnostics |
 | [fields.py](src/voxreg/fields.py) | Field interpolation, composition, smoothing, inversion and Jacobians |
-| [syn.py](src/voxreg/syn.py) | Symmetric field fitting and dense outputs |
+| [deformable.py](src/voxreg/deformable.py) | Recording loop shared by SyN and B-spline: batches, output sampling, composites and diagnostics |
+| [syn.py](src/voxreg/syn.py) | Symmetric field fitting |
+| [bspline.py](src/voxreg/bspline.py) | Control lattices and cubic B-spline coefficient fitting |
 | [convergence.py](src/voxreg/convergence.py) | Independent window convergence |
 | [pyramid.py](src/voxreg/pyramid.py) | Physical image smoothing, pyramid lattices, field transfer and level diagnostics |
 | [stages.py](src/voxreg/stages.py) | Stage specifications, shared-option inheritance and per-frame pipeline execution |

@@ -11,7 +11,7 @@
 Batched physical-space image registration with **PyTorch** and
 [VoxelData](https://github.com/confusius-tools/voxeldata) arrays.
 
-- Translation, rigid, affine and symmetric nonlinear (SyN) registration.
+- Translation, rigid, affine, symmetric nonlinear (SyN) and cubic B-spline registration.
 - Single image pairs or motion correction of recordings, on CPU or CUDA.
 - Independent fixed/moving grids, with original intensities and dtype retained.
 
@@ -67,8 +67,8 @@ Both eager and lazy registration return a native `xarray.DataTree`:
 /
 ├── images       registered, valid (VoxelData on the fixed grid)
 ├── diagnostics  summary fit and execution diagnostics
-├── forward      transform subtree: matrix, or 0/matrix + 1/displacement for SyN
-├── inverse      transform subtree: matrix, or 0/displacement + 1/matrix for SyN
+├── forward      transform subtree: matrix, or 0/matrix + 1/displacement (SyN) or 1/coefficients (B-spline)
+├── inverse      transform subtree: matrix, or 0/displacement + 1/matrix for SyN and B-spline
 └── stages       0, 1, ... (diagnostic leaves for explicit pipelines only)
 ```
 
@@ -99,13 +99,13 @@ result = voxreg.register(
 | Argument | Purpose |
 | --- | --- |
 | `moving`, `fixed` | VoxelData with physical length units: eager `(k, j, i)` pairs or NumPy/Dask `(time, k, j, i)` recordings. `fixed` is spatial-only and required for a single image. |
-| `transform` | `"translation"`, `"rigid"` (default), `"affine"`, `"syn"`, a `Stage`, or a sequence of model names/`Stage` specifications. Slices use `k=1`; volumes have at least two samples on each axis. |
+| `transform` | `"translation"`, `"rigid"` (default), `"affine"`, `"syn"`, `"bspline"`, a `Stage`, or a sequence of model names/`Stage` specifications. Slices use `k=1`; volumes have at least two samples on each axis. |
 | `initialization` | Optional `"center_geometry"`, `"center_moments"`, `"align_planes"` or a fixed→moving world matrix. Defaults to identity. |
 | `initial_transform` | A shared 4 × 4 starting pose or one matrix per moving frame, in time order. For example, pass a previous rigid fit’s `result.vr.forward` to refine each frame. When the first frame is the reference, its matrix must be identity. |
 | `fixed_mask`, `moving_mask` | Optional boolean ROI VoxelData in their own physical grids. Fixed mask is spatial-only; moving mask can be shared or per-frame with matching time labels. Masks restrict fitting at every stage and level. |
 | `moving_intensity_scaling`, `fixed_intensity_scaling` | Independent fitting-only transforms: `None` (default), `"log1p"`, `"sqrt"` or a positive finite power exponent. Fixed scaling applies only to an explicit fixed image. |
 | `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Optional lower/upper percentile pairs on the 0–100 scale, e.g. `(1, 99)`. Disabled by default; clip each image independently before intensity transforms. |
-| `metric` | Default `None` retains global squared NCC for linear models and local squared NCC for SyN. `"ncc"` selects global NCC, `"local_ncc"` selects SyN local NCC, and `"mi"` selects Mattes mutual information for linear models. |
+| `metric` | Default `None` retains global squared NCC for linear models and local squared NCC for SyN. `"ncc"` selects global NCC, `"local_ncc"` selects SyN local NCC, and `"mi"` selects Mattes mutual information for linear models and B-spline, which otherwise uses global NCC. |
 | `mi_bins` | Mattes MI histogram bins, including padding (default `32`, range `5`–`256`). |
 | `resample_interpolation` | Final resampling of original intensities: `"linear"` (default), `"nearest"` or cubic `"bspline"`. Fitting always uses linear interpolation. |
 | `batch_size` | Eager fitting batch limit, chosen automatically inside workers for lazy calls. Lazy task sizes follow temporal source chunks independently; an explicit limit can be smaller than a chunk. |
@@ -113,8 +113,9 @@ result = voxreg.register(
 | `shrink_factors`, `smoothing_sigmas` | Explicit coarse→fine downsampling factors and Gaussian image smoothing standard deviations in mm. Defaults `(1,)` and `(0.0,)` retain native-resolution fitting. |
 | `syn_cc_radius` | SyN local NCC radius in voxels; default `2` gives a rectangular window of width `5`. |
 | `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing standard deviations in voxels, before update composition and on the accumulated field respectively; defaults `1.5` and `0.5`. Zero disables the corresponding smoothing but still fixes the field boundary at zero, unlike ITK, which skips both. |
+| `bspline_mesh_size` | B-spline mesh cells along k, j and i, or one count for all axes, as ITK's `transformDomainMeshSize`; default `10`. The lattice has `mesh + 3` control points per axis; planes ignore the k count. |
 | `device`, `progress` | Device defaults to `"auto"` (CUDA when available, otherwise CPU); explicit `"cpu"`/`"cuda"` are supported. Progress defaults to `"auto"`, or use `False` to silence it. |
-| `return_transforms` | Opt into forward and inverse transforms, read with `result.vr.forward`/`inverse`: an `Affine` for linear models, an affine-plus-residual `Composite` for SyN. SyN residual fields can be much larger than the images. |
+| `return_transforms` | Opt into forward and inverse transforms, read with `result.vr.forward`/`inverse`: an `Affine` for linear models, an affine-plus-residual `Composite` for SyN and B-spline. SyN residual fields can be much larger than the images. |
 
 Inputs are not modified; outputs retain the moving dtype and time labels. Use
 `valid` to exclude out-of-bounds padding from analysis.
@@ -131,14 +132,16 @@ reverse pull. Linear models return an `Affine`, with
 applies a residual `DisplacementField` and then the affine seed, in ITK order:
 `Composite((Affine(A), DisplacementField(u)))` maps `p` to `A(p + u(p))`. Its
 inverse is `Composite((DisplacementField(v), Affine(A⁻¹)))`; both residuals live
-on the fixed grid. The tree stores each transform as a subtree, so
+on the fixed grid. B-spline returns `Composite((Affine(A), BSpline(c)))`, with
+coefficients on a control lattice spanning the fixed image, and the same
+fixed-grid inverse form. The tree stores each transform as a subtree, so
 `voxeldata.save` and `voxeldata.load_tree` round-trip it, and `result.vr` reads
 it back. `voxreg.sample_displacement(transform, grid)` evaluates any transform
 as one dense displacement field, for example to export it.
 
 Pass original linear intensities when using `center_moments`; logarithms and other
 nonlinear preprocessing change its centroid weights. Noncoplanar slice pairs
-need compatible initialization. SyN does not support mixed slice/volume inputs.
+need compatible initialization. SyN and B-spline do not support mixed slice/volume inputs.
 See [lazy execution](#lazy-recordings-and-resampling) for Dask contracts.
 
 For all options, including optimizer controls and callbacks, use
