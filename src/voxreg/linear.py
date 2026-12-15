@@ -201,9 +201,16 @@ def _optimize(
         return full_fixed.detach(), moved, valid
 
     for iteration in range(max_iterations + 1):
-        if 0 < remaining <= len(rows) // 2:
+        # `remaining` predates the last update's convergence checks, so the
+        # frames it counted may all have stopped since; then there is nothing
+        # to keep, and this iteration finishes the batch as it stands.
+        keep = (
+            (status == 0).nonzero().squeeze(1)
+            if 0 < remaining <= len(rows) // 2
+            else None
+        )
+        if keep is not None and len(keep):
             store()
-            keep = (status == 0).nonzero().squeeze(1)
             rows = rows[keep]
             images, constant, status = images[keep], constant[keep], status[keep]
             best, best_loss, steps = best[keep], best_loss[keep], steps[keep]
