@@ -168,3 +168,28 @@ def test_bspline_options_are_validated(nonlinear_pair_factory):
         register(moving, fixed, transform=["syn", "bspline"])
     with pytest.raises(ValueError, match="bspline_ options"):
         register(moving, fixed, transform=[Stage("affine", bspline_mesh_size=4)])
+
+
+def test_bspline_keeps_fits_that_move_the_border(nonlinear_pair_factory):
+    # Without a seed, the B-spline absorbs a translation all the way to the image
+    # border, where its inverse has no preimage; the forward fit must survive.
+    fixed, moving, _, _ = nonlinear_pair_factory(True)
+    shifted = moving.copy(data=np.roll(moving.values, 2, axis=-1))
+    result = register(
+        shifted,
+        fixed,
+        transform="bspline",
+        bspline_mesh_size=4,
+        max_iterations=150,
+        return_transforms=True,
+        device="cpu",
+    )
+    diagnostics = result["diagnostics"].to_dataset()
+    assert diagnostics.status.item() != "invalid_transform"
+    assert diagnostics.min_jacobian > 0
+    field = get_transform_array(result).transpose("world_component", ...).values
+    border = np.concatenate([field[..., 0].ravel(), field[..., -1].ravel()])
+    assert np.abs(border).max() > 0.5 * _ell(fixed)
+    baseline = register(shifted, fixed, transform="translation", device="cpu")
+    # Linear objectives are negative squared global NCC.
+    assert diagnostics.ncc_squared > -baseline["diagnostics"].to_dataset().objective

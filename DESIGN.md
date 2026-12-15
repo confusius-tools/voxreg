@@ -129,7 +129,11 @@ Adam in native fixed voxels, like linear parameters, rather than ITK's gradient
 descent with estimated scales. There is no regularizer; like SyN, sampled
 Jacobians must stay positive, and frames that would fold stop at their best
 valid state. The inverse is the fixed-grid numerical inverse of the native dense
-field, from SyN's solver. `deformable.py` holds the recording loop both models
+field, from SyN's solver, and only the forward B-spline is validated: like ITK's,
+it is zero outside the fixed domain, so the forward map jumps at the border and
+target points within |u| of it can lack a preimage. The inverse is exact inside
+that band and approximate in it; `inverse_error` includes the band. SimpleITK
+returns no inverse at all. `deformable.py` holds the recording loop both models
 share.
 
 ### Relation to ITK/ANTs and FireANTs SyN

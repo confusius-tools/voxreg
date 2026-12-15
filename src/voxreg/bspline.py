@@ -595,12 +595,14 @@ def run_bspline(prepared: PreparedRegistration) -> xr.DataTree:
             forward = _evaluate(coefficients, native_bases)
             inverse, _ = invert_final_field(forward, grid)
             determinant = compute_jacobian_determinant(forward, grid)
-            inverse_det = compute_jacobian_determinant(inverse, grid)
+            # Only the forward B-spline is validated. Like ITK's, it is zero
+            # outside the fixed domain, so the forward map jumps at the border
+            # and points within |u| of it can lack a preimage; the inverse is
+            # approximate there and `inverse_error` reports it.
             admissible = (
                 torch.isfinite(forward).flatten(1).all(dim=1)
                 & torch.isfinite(inverse).flatten(1).all(dim=1)
                 & (determinant.flatten(1).amin(dim=1) > 0)
-                & (inverse_det.flatten(1).amin(dim=1) > 0)
             )
             status = torch.where(~admissible, 6, status)
             forward = torch.where(admissible[broadcast], forward, 0)
