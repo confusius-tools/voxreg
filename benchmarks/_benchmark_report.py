@@ -26,6 +26,7 @@ _COLORS = {
     "voxreg": "#16867a",
     "FireANTs": "#476eb1",
     "ANTsPy": "#bd761c",
+    "SimpleITK": "#8b5fbf",
 }
 
 
@@ -36,6 +37,8 @@ def _engine(case):
         if backend.startswith("fireants-")
         else "ANTsPy"
         if backend == "antspyx"
+        else "SimpleITK"
+        if backend == "simpleitk"
         else "voxreg"
     )
 
@@ -98,11 +101,14 @@ def _qualified(case, runs):
 def _comparison(case, cases, runs):
     if case.get("backend") not in ("cpu", "cuda"):
         return "—"
+    # B-spline has no FireANTs counterpart; SimpleITK runs one frame at a time.
+    bspline = case.get("model") == "bspline"
     peer = next(
         (
             c
             for c in cases
-            if c.get("backend") == "fireants-" + case["backend"]
+            if c.get("backend")
+            == ("simpleitk" if bspline else "fireants-" + case["backend"])
             and c.get("workload") == case.get("workload")
             and c.get("model") == case.get("model")
         ),
@@ -120,7 +126,11 @@ def _comparison(case, cases, runs):
     ratio = statistics.median(_times(peer)) / statistics.median(_times(case))
     a, b = _batch(case), _batch(peer)
     note = (
-        "matched batch" if isinstance(a, int) and a == b else f"UNMATCHED batch {a}/{b}"
+        "SimpleITK per frame"
+        if bspline
+        else "matched batch"
+        if isinstance(a, int) and a == b
+        else f"UNMATCHED batch {a}/{b}"
     )
     return f"{ratio:.2f}× ({note})"
 
@@ -130,7 +140,7 @@ def _row_group(case, resampling):
     name = (
         "Displacement"
         if resampling and model == "syn"
-        else {"syn": "SyN"}.get(model, model.title())
+        else {"syn": "SyN", "bspline": "B-spline"}.get(model, model.title())
     )
     device = "CUDA" if case["backend"].endswith("cuda") else "CPU"
     return f"{name} · {device}"
@@ -247,7 +257,7 @@ def _section(path, report, index):
         report["cases"],
         key=lambda c: (
             c.get("backend", "").endswith("cuda"),
-            {"rigid": 0, "affine": 1, "syn": 2}.get(c.get("model"), 3),
+            {"rigid": 0, "affine": 1, "syn": 2, "bspline": 3}.get(c.get("model"), 4),
             c["workload"],
             tuple(_COLORS).index(_engine(c)),
             c["id"],
@@ -314,7 +324,7 @@ def _section(path, report, index):
             )
         parts.append("</div>")
     parts.append(
-        '<details><summary>Detailed eager measurements and within-run ratios</summary><p>Ratios are FireANTs time / voxreg time within this run only; greater than 1 means voxreg was faster. They require both complete accuracy-passing cases and identical phase input hashes. Unmatched batches are explicitly flagged, not claimed as controlled wins. Hover over runtime for every timed call.</p><div class="table"><table><thead><tr><th>Configuration</th><th>Outcome</th><th>Batch</th><th>Seconds: median [min–max]</th><th>First call (s)</th><th>RAM GiB</th><th>VRAM GiB</th><th>Worst-frame error</th><th>FireANTs / voxreg</th></tr></thead><tbody>'
+        '<details><summary>Detailed eager measurements and within-run ratios</summary><p>Ratios are FireANTs time / voxreg time (SimpleITK for B-spline) within this run only; greater than 1 means voxreg was faster. They require both complete accuracy-passing cases and identical phase input hashes. Unmatched batches are explicitly flagged, not claimed as controlled wins. Hover over runtime for every timed call.</p><div class="table"><table><thead><tr><th>Configuration</th><th>Outcome</th><th>Batch</th><th>Seconds: median [min–max]</th><th>First call (s)</th><th>RAM GiB</th><th>VRAM GiB</th><th>Worst-frame error</th><th>Comparator / voxreg</th></tr></thead><tbody>'
     )
     previous_group = None
     for case in cases:

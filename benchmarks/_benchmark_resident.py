@@ -3,7 +3,15 @@
 import json
 
 import numpy as np
-from _benchmark_data import SHAPES, _grid, _run_fireants, _write_json, make_dataset
+from _benchmark_data import (
+    BSPLINE_MESH_SIZE,
+    SHAPES,
+    _grid,
+    _run_fireants,
+    _run_simpleitk,
+    _write_json,
+    make_dataset,
+)
 from _benchmark_metrics import _linear_rms, _point_rms
 from _benchmark_resample_io import _digest
 
@@ -88,7 +96,11 @@ def run_registration(moving, fixed, amplitudes, config, accuracy):
     model, backend = config["model"], config["backend"]
     reference = config["workload"].endswith("+t")
     shape = tuple(fixed.shape)
-    if backend.startswith("fireants-"):
+    if backend == "simpleitk":
+        output, errors, details = _run_simpleitk(
+            moving, fixed, config["iterations"], accuracy, reference, amplitudes
+        )
+    elif backend.startswith("fireants-"):
         output, errors, details = _run_fireants(
             moving,
             fixed,
@@ -113,6 +125,7 @@ def run_registration(moving, fixed, amplitudes, config, accuracy):
             return_transforms=accuracy,
             batch_size=config.get("batch_size"),
             progress=False,
+            **({"bspline_mesh_size": BSPLINE_MESH_SIZE} if model == "bspline" else {}),
         )
         output = result["images"].to_dataset()["registered"].values
         if "time" not in moving.dims:
@@ -128,7 +141,7 @@ def run_registration(moving, fixed, amplitudes, config, accuracy):
         }
         errors = None
         if accuracy:
-            if model != "syn":
+            if model in ("rigid", "affine"):
                 transforms = result.vr.forward.matrix
                 errors = _linear_rms(
                     transforms.values.reshape(-1, 4, 4), amplitudes, model, shape

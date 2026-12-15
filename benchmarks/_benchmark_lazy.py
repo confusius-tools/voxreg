@@ -69,6 +69,30 @@ def write_json(path: Path, value: Any) -> None:
     temporary.replace(path)
 
 
+LAZY_BSPLINE_MESH_SIZE = 6
+"""B-spline mesh cells per axis for every lazy shape.
+
+The default of 10 leaves about three voxels per cell on the 24 × 32 smoke slice,
+too few to fit its warp within the truth limit.
+"""
+
+
+def model_options(model: str) -> dict:
+    """Return the fixed fitting options a lazy model adds to `register`.
+
+    Parameters
+    ----------
+    model : str
+        Registration model.
+
+    Returns
+    -------
+    dict
+        Keyword arguments for `voxreg.register`.
+    """
+    return {"bspline_mesh_size": LAZY_BSPLINE_MESH_SIZE} if model == "bspline" else {}
+
+
 def motion_amplitude(frame: int) -> float:
     """Return the known motion amplitude of a recording frame.
 
@@ -157,7 +181,7 @@ def stage_inputs(
         Native volume shape.
     frames : int
         Number of independently fitted recording frames.
-    model : {"rigid", "syn"}, default: "rigid"
+    model : {"rigid", "syn", "bspline"}, default: "rigid"
         Known motion: rigid matrices, or the resident benchmark's analytic warp
         and textured phantom. SyN inputs store no matrices.
 
@@ -225,7 +249,7 @@ def stage_inputs(
                     _truth(points, motion_amplitude(frame), "syn", shape, inverse=True),
                     shape,
                 )
-                if model == "syn"
+                if model != "rigid"
                 else phantom(shape, affine, matrix)
             )
         values = cache[key]
@@ -413,12 +437,13 @@ def execute(config: dict[str, Any], output: Path) -> None:
             return_transforms=True,
             progress=False,
             **options,
+            **model_options(config["model"]),
         )
         assert "forward" in result and "inverse" in result
         transforms = {}
         for group in ("forward", "inverse"):
             transform = getattr(result.vr, group)
-            if config["model"] == "syn":
+            if config["model"] != "rigid":
                 # Dense fields keep verification streaming one frame at a time.
                 grid = fixed if group == "forward" else moving.isel(time=0, drop=True)
                 array = storage_view(
@@ -428,7 +453,7 @@ def execute(config: dict[str, Any], output: Path) -> None:
                 array = transform.matrix
             array.attrs["convention"] = result[group].attrs["convention"]
             transforms[group] = array.to_dataset(
-                name="field" if config["model"] == "syn" else "matrix"
+                name="matrix" if config["model"] == "rigid" else "field"
             )
         tree = {
             "images": storage_view(
@@ -455,7 +480,7 @@ def execute(config: dict[str, Any], output: Path) -> None:
         f"/{group}": {name: {"compressors": None} for name in dataset.variables}
         for group, dataset in tree.items()
     }
-    if config.get("model") == "syn":
+    if config.get("model") in ("syn", "bspline"):
         # One-frame chunks let verification stream fields without rereading tasks.
         for group in ("forward", "inverse"):
             encoding[f"/{group}"]["field"]["chunks"] = tuple(
@@ -530,8 +555,8 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
         assert np.array_equal(saved[f"{group}/time"][:], source["time"][:])
         for axis, size in zip(("k", "j", "i"), shape, strict=True):
             assert np.array_equal(saved[f"{group}/{axis}"][:], np.arange(size))
-    syn = config.get("model") == "syn"
-    name = "field" if syn else "matrix"
+    dense = config.get("model") in ("syn", "bspline")
+    name = "field" if dense else "matrix"
     if config["operation"] == "register":
         for group, convention in (
             ("forward", "fixed-world-to-moving-world pull"),
@@ -540,7 +565,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
             assert saved[f"{group}/{name}"].attrs["spatial_units"] == "mm"
             assert saved[f"{group}/{name}"].attrs["convention"] == convention
             assert np.array_equal(saved[f"{group}/time"][:], source["time"][:])
-            if syn:
+            if dense:
                 assert np.array_equal(
                     np.array(saved[f"{group}/field"].attrs["voxel_to_world"]), affine
                 )
@@ -563,7 +588,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
     for frame in range(frames):
         raw = source["image"][frame]
         digest.update(raw.tobytes())
-        if syn:
+        if dense:
             truth = _truth(points[:3], motion_amplitude(frame), "syn", shape)
         else:
             matrix = source["matrix"][frame]
@@ -591,7 +616,7 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
             # Field inversion is validated inside voxreg; matrices are checked exactly.
             if not (
                 np.isfinite(inverse).all()
-                if syn
+                if dense
                 else np.allclose(
                     inverse @ transforms["forward"].isel(time=frame).values,
                     np.eye(4),
@@ -646,13 +671,14 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                     device=config["device"],
                     progress=False,
                     return_transforms=True,
+                    **model_options(config["model"]),
                 )
                 assert "forward" in eager
                 delta = (
                     np.linalg.norm(
                         map_points(
                             eager.vr.forward.matrix
-                            if config["model"] != "syn"
+                            if config["model"] == "rigid"
                             else sample_displacement(
                                 eager.vr.forward, fixed, device=config["device"]
                             ),
@@ -1069,7 +1095,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     """
     parser = argparse.ArgumentParser(
         description=__doc__,
-        usage="%(prog)s --lazy --output OUTPUT [--model {rigid,syn}] [--size-gib 1 4] [--devices cpu cuda] [--runs N]",
+        usage="%(prog)s --lazy --output OUTPUT [--model {rigid,syn,bspline}] [--size-gib 1 4] [--devices cpu cuda] [--runs N]",
     )
     advanced = parser.add_argument_group("advanced workload/memory overrides")
     parser.add_argument("--output", type=Path)
@@ -1092,7 +1118,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     )
     parser.add_argument(
         "--model",
-        choices=("rigid", "syn"),
+        choices=("rigid", "syn", "bspline"),
         default="rigid",
         help="Registration model; resampling always applies known rigid maps",
     )
@@ -1115,7 +1141,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
         if getattr(args, name) < 1:
             parser.error(f"--{name} must be positive")
     if args.operation == "resample" and args.model != "rigid":
-        parser.error("--model syn is registration-only")
+        parser.error("--model syn and bspline are registration-only")
     if args.batch_size is not None and args.batch_size < 1:
         parser.error("--batch-size must be positive")
     for name, values in (
@@ -1170,7 +1196,7 @@ def main(argv: list[str] | None = None, *, operation: str = "register") -> int:
     while not ancestor.exists():
         ancestor = ancestor.parent
     # A result holds the float32 image and boolean support, plus two float64
-    # three-component SyN fields (12 input volumes) when fitting SyN.
+    # three-component fields (12 input volumes) when fitting SyN or B-spline.
     result_volumes = 1.5 if args.model == "rigid" else 13.5
     required_disk = (
         sum(frame_counts) + result_volumes * max(frame_counts)

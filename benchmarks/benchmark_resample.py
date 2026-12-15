@@ -14,5 +14,11 @@ if __name__ == "__main__":
     from _benchmark_runner import _main
 
     raise SystemExit(
-        _main(__file__, _configs, _worker, resampling=True, prepare=_prepare_inputs)
+        _main(
+            __file__,
+            lambda: _configs(("rigid", "affine", "syn")),
+            _worker,
+            resampling=True,
+            prepare=_prepare_inputs,
+        )
     )

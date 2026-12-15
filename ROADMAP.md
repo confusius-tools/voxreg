@@ -17,9 +17,11 @@ then stop for review and a separate commit.
   native grids, set quality limits for each workflow, then measure how intensity
   preprocessing, mutual information and coarse-to-fine fitting affect accuracy and
   runtime. [Real-data evidence and limits](VALIDATION.md#real-data-comparisons)
-- **B-spline benchmark and ConfUSIus switch.** Add B-spline rows to the
-  resident benchmark matrix, with SimpleITK's B-spline registration as the
-  comparison, then replace ConfUSIus's SimpleITK calls with `transform="bspline"`.
+- **ConfUSIus switch.** Replace ConfUSIus's SimpleITK calls with
+  `transform="bspline"`, once the benchmark rerun has measured B-spline against
+  SimpleITK. Until then, ConfUSIus's full-sample 3D B-spline takes about 35
+  minutes per volume; `metric_sampling_percentage=0.01` cuts that to about 3.
+  [Settings](BENCHMARK.md#registration-settings)
 - **Nonlinear initial transforms.** `initial_transform` accepts affines and
   all-affine composites, folded into the sampling geometry, as in FireANTs. ITK
   and ANTs also hold a nonlinear transform fixed in front of the fit. Supporting

@@ -11,8 +11,29 @@ SHAPES = {"2d+t": (1, 150, 128), "3d": (80, 150, 80), "3d+t": (80, 150, 80)}
 SPACING = np.array([0.2, 0.1, 0.1])
 
 
-def _configs():
-    cases = [
+BACKENDS = {
+    "rigid": ("cpu", "cuda", "fireants-cpu", "fireants-cuda", "antspyx"),
+    "affine": ("cpu", "cuda", "fireants-cpu", "fireants-cuda", "antspyx"),
+    "syn": ("cpu", "cuda", "fireants-cpu", "fireants-cuda", "antspyx"),
+    "bspline": ("cpu", "cuda", "simpleitk"),
+}
+"""Backends compared for each model; B-spline compares with SimpleITK only."""
+
+BSPLINE_MESH_SIZE = 10
+"""B-spline mesh cells per axis, ConfUSIus's and voxreg's default."""
+
+SIMPLEITK_SAMPLES = 10_000
+"""Fixed voxels SimpleITK's B-spline metric samples at random, with a fixed seed.
+
+ITK's correlation metric differentiates every voxel against all 6,591 B-spline
+coefficients of a 3D mesh, although only 192 affect each voxel. On a 3D frame an update costs 7.3 s with every voxel (about 35 minutes per frame) and
+0.09 s with 1%, which still fits the 3D warp to 0.24 voxels. Slices keep half
+their pixels; 1% of a slice is 192 pixels and fits it to 0.24 rather than 0.14.
+"""
+
+
+def _configs(models=("rigid", "affine", "syn", "bspline")):
+    return [
         {
             "id": f"resident-{workload}-{model}-{backend}",
             "suite": "resident",
@@ -20,13 +41,9 @@ def _configs():
             "model": model,
             "backend": backend,
         }
-        for workload, model, backend in itertools.product(
-            SHAPES,
-            ("rigid", "affine", "syn"),
-            ("cpu", "cuda", "fireants-cpu", "fireants-cuda", "antspyx"),
-        )
+        for workload, model in itertools.product(SHAPES, models)
+        for backend in BACKENDS[model]
     ]
-    return cases
 
 
 def _write_json(path, value):
@@ -96,7 +113,7 @@ def _warp(points, amplitude, shape, inverse=False):
 
 
 def _truth(points, amplitude, model, shape, inverse=False):
-    if model == "syn":
+    if model in ("syn", "bspline"):
         return _warp(points, amplitude, shape, inverse)
     matrix = _matrix(model, amplitude, shape)
     if inverse:
@@ -345,5 +362,110 @@ def _run_fireants(
             "learning_rate": 0.01 if linear else 0.1,
             "fused_ops_available": FFO_AVAILABLE,
             "fused_interpolator_enabled": USE_FFO and FFO_AVAILABLE,
+        },
+    )
+
+
+def _run_simpleitk(moving, fixed, iterations, export, reference, amplitudes):
+    """Register each frame with SimpleITK's B-spline registration, as ConfUSIus does.
+
+    Settings follow ConfUSIus's defaults: correlation, linear interpolation,
+    gradient descent with ITK's per-iteration learning-rate estimate and
+    physical-shift scales, one resolution, and a mesh of `BSPLINE_MESH_SIZE`
+    cells. Unlike ConfUSIus's default, the metric samples `SIMPLEITK_SAMPLES`
+    fixed voxels. Slices register as 2D images rather than ConfUSIus's thin
+    volumes.
+    """
+    import SimpleITK as sitk
+    from _benchmark_metrics import _point_rms
+
+    shape = tuple(fixed.shape)
+    planar = shape[0] == 1
+    origin = -(np.array(shape) - 1) * SPACING / 2
+    # SimpleITK orders axes x, y, z, the reverse of VoxelData's z, y, x.
+    active = slice(1, 3) if planar else slice(0, 3)
+    raw = moving.values if "time" in moving.dims else moving.values[None]
+
+    def image(values):
+        result = sitk.GetImageFromArray(
+            np.ascontiguousarray(values[0] if planar else values)
+        )
+        result.SetSpacing(tuple(SPACING[active][::-1]))
+        result.SetOrigin(tuple(origin[active][::-1]))
+        return result
+
+    target = image(fixed.values)
+    points = _grid(shape)
+    output = np.empty_like(raw)
+    maps, counts, statuses = [], [], []
+    first = int(reference)
+    if first:
+        output[0] = raw[0]
+        counts.append(0)
+        statuses.append("reference")
+        if export:
+            maps.append(0.0)
+    for index in range(first, len(raw)):
+        source = image(raw[index])
+        method = sitk.ImageRegistrationMethod()
+        method.SetMetricAsCorrelation()
+        method.SetMetricSamplingStrategy(method.RANDOM)
+        method.SetMetricSamplingPercentage(
+            min(1.0, SIMPLEITK_SAMPLES / target.GetNumberOfPixels()), 1
+        )
+        method.SetInterpolator(sitk.sitkLinear)
+        # A window longer than the budget disables ITK's convergence stopping.
+        method.SetOptimizerAsGradientDescent(
+            learningRate=1.0,
+            numberOfIterations=iterations,
+            convergenceMinimumValue=1e-6,
+            convergenceWindowSize=iterations + 1,
+            estimateLearningRate=method.EachIteration,
+        )
+        method.SetOptimizerScalesFromPhysicalShift()
+        method.SetShrinkFactorsPerLevel([1])
+        method.SetSmoothingSigmasPerLevel([0])
+        initial = sitk.BSplineTransformInitializer(
+            target, transformDomainMeshSize=[BSPLINE_MESH_SIZE] * target.GetDimension()
+        )
+        method.SetInitialTransform(initial, inPlace=True)
+        transform = method.Execute(target, source)
+        if method.GetOptimizerIteration() != iterations:
+            raise RuntimeError(
+                f"SimpleITK performed {method.GetOptimizerIteration()}/{iterations} "
+                f"requested updates: {method.GetOptimizerStopConditionDescription()}"
+            )
+        registered = sitk.Resample(
+            source, target, transform, sitk.sitkLinear, float(raw[index].min())
+        )
+        values = sitk.GetArrayFromImage(registered).astype(np.float32)
+        output[index] = values[None] if planar else values
+        if export:
+            field = sitk.TransformToDisplacementField(
+                transform,
+                sitk.sitkVectorFloat64,
+                target.GetSize(),
+                target.GetOrigin(),
+                target.GetSpacing(),
+                target.GetDirection(),
+            )
+            displacement = sitk.GetArrayFromImage(field).reshape(
+                -1, len(SPACING[active])
+            )
+            mapped = points.copy()
+            mapped[active] += displacement[:, ::-1].T
+            maps.append(_point_rms(mapped, points, amplitudes[index], "bspline", shape))
+        counts.append(iterations)
+        statuses.append("max_iterations")
+    return (
+        output,
+        maps if export else None,
+        {
+            "updates": counts,
+            "statuses": statuses,
+            "batch_size": 1,
+            "metric": f"ITK correlation, {SIMPLEITK_SAMPLES} random fixed samples",
+            "optimizer": "gradient descent, learning rate estimated each iteration",
+            "mesh_size": BSPLINE_MESH_SIZE,
         },
     )

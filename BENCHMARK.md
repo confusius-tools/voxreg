@@ -1,7 +1,8 @@
 # Registration and resampling benchmarks
 
-Compare the **Python APIs** of voxreg, FireANTs and ANTsPy; ANTsPy calls the
-ANTs library in process, without command-line executables.
+Compare the **Python APIs** of voxreg, FireANTs, ANTsPy and, for B-spline,
+SimpleITK; ANTsPy calls the ANTs library in process, without command-line
+executables.
 
 ## Commands
 
@@ -14,6 +15,7 @@ just benchmark-resample artifacts/resample-eager
 just benchmark-register artifacts/register-lazy --lazy --size-gib 1 4 --devices cuda
 just benchmark-resample artifacts/resample-lazy --lazy --size-gib 1 4 --devices cuda
 just benchmark-register artifacts/lazy-syn --lazy --model syn --size-gib 1 4 --devices cuda
+just benchmark-register artifacts/lazy-bspline --lazy --model bspline --size-gib 1 4 --devices cuda
 just benchmark-report artifacts/report.html artifacts/*/results.json
 ```
 
@@ -50,14 +52,16 @@ recording, an `(80, 150, 80)` volume pair and a 100-frame volume recording, with
 z/y/x spacing `[0.2, 0.1, 0.1]` mm. Recordings keep frame 0 and fit the other 99
 frames against it. Known analytic pulls are the truth.
 
-Each eager matrix has **45 configurations**: three workloads × rigid/affine/SyN ×
-voxreg CPU/CUDA, FireANTs CPU/CUDA and ANTsPy. Resampling's SyN case applies a
-known displacement field. B-spline is not in the matrix yet.
+The registration matrix has **54 configurations**: three workloads × rigid/affine/SyN
+× voxreg CPU/CUDA, FireANTs CPU/CUDA and ANTsPy, plus B-spline × voxreg CPU/CUDA
+and SimpleITK. FireANTs and ANTsPy have no comparable B-spline registration.
+B-spline cases use the SyN cases' warp. The resampling matrix keeps the first 45;
+its SyN case applies a known displacement field.
 
 The supervisor stages identical float32 images, float64 geometry, time labels and
 truth once per workload and model; every worker verifies the input hash. voxreg
 and FireANTs share one batch size, resolved by voxreg's policy or `--batch-size`
-and pinned across phases; ANTsPy fits one frame at a time. CUDA workers disable
+and pinned across phases; ANTsPy and SimpleITK fit one frame at a time. CUDA workers disable
 cuDNN and matmul TF32 for both backends.
 
 ### Registration settings
@@ -68,9 +72,23 @@ monitors differ: FireANTs fits a slope to the summed batch loss, so its stopping
 depends on batch composition. Exhausting the budget is expected.
 
 - **Metrics.** Linear models use masked squared global NCC; SyN uses radius-2
-  local CC with update and total sigmas 1.5 and 0.5 voxels.
-- **Learning rates** stay native, with different meanings: voxreg 0.1; FireANTs
-  Adam 0.01 linear and 0.1 SyN; ANTsPy 0.25 linear and 0.2 SyN.
+  local CC with update and total sigmas 1.5 and 0.5 voxels; B-spline uses global
+  NCC on a mesh of 10 cells per axis.
+- **Learning rates** stay native, with different meanings: voxreg's defaults;
+  FireANTs Adam 0.01 linear and 0.1 SyN; ANTsPy 0.25 linear and 0.2 SyN.
+- **SimpleITK** follows ConfUSIus's B-spline defaults: `ImageRegistrationMethod`
+  with correlation, linear interpolation, gradient descent with the learning rate
+  estimated each iteration and physical-shift scales, and a
+  `BSplineTransformInitializer` mesh of 10. Slices register as 2D images. Unlike
+  ConfUSIus's default, the metric samples 10,000 fixed voxels at random with a
+  fixed seed: about 1% of a volume and half of a slice.
+  ITK's correlation gradient handles all 6,591 coefficients at every voxel,
+  although only 192 affect it, so a full-sample 3D update takes 7.3 s, about
+  35 minutes per frame and weeks for the 3D recording. At 1% an update takes
+  0.09 s, and a 3D frame takes about 200 s, still with a 0.24-voxel error. A 1%
+  sample of a slice is only 192 pixels, which raises its error from 0.14 to 0.24.
+  Estimating the rate once instead would take 31 s but leaves 0.34 voxels after
+  200 updates.
 - **ANTsPy** uses `ants.registration` with `Rigid[0.25]`/`Affine[0.25]` and
   global correlation, or `SyN[0.2,2.25,0.25]` with dense `CC` radius 2 (variances
   nominally matching voxreg's sigmas), shrink 1, no smoothing, single precision
@@ -80,7 +98,8 @@ depends on batch composition. Exhausting the budget is expected.
 Equal outer counts are not equal work: FireANTs optimizes its inverse separately
 and ANTs refines inverses within iterations. FireANTs builds geometry in float32.
 Complete fixed→moving pulls are scored at every fixed-grid centre, outside timing;
-ANTsPy pulls go through `ants.apply_transforms_to_points`.
+ANTsPy pulls go through `ants.apply_transforms_to_points`, SimpleITK pulls through
+`TransformToDisplacementField`.
 
 ### Resampling settings
 
@@ -112,12 +131,14 @@ API they were produced with.
 
 ## Lazy streaming
 
-Lazy mode measures voxreg alone: rigid or SyN registration, or known rigid-map
+Lazy mode measures voxreg alone: rigid, SyN or B-spline registration, or known rigid-map
 resampling, on Linux disk-backed stores. Fresh processes time **open → graph →
 read → compute → one DataTree Zarr write**. Sized inputs use **128 MiB** temporal
 chunks; chunk size, fitting batch, threads and worker limits stay fixed across
-sizes, so `--size-gib 1 4` compares memory growth under one policy. SyN stores
-float64 forward and inverse fields, so its output is about 13.5× the input.
+sizes, so `--size-gib 1 4` compares memory growth under one policy. SyN and
+B-spline store float64 forward and inverse fields, so their output is about 13.5×
+the input. Lazy B-spline uses a mesh of 6, which fits the 24 × 32 smoke
+slice as well as the sized volumes.
 
 Inputs must be cold before every pass: the runner fsyncs its input files,
 requests `POSIX_FADV_DONTNEED` and verifies zero resident pages with `mincore`,

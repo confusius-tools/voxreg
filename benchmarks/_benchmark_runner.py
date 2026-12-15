@@ -569,7 +569,9 @@ def _main(
                 "frames": FRAMES,
                 "iterations": None if resampling else ITERATIONS,
                 "threads": args.threads,
-                "batch_size": 1 if case["backend"] == "antspyx" else args.batch_size,
+                "batch_size": 1
+                if case["backend"] in ("antspyx", "simpleitk")
+                else args.batch_size,
                 "operation": operation,
                 **({"truth_rms_limit_voxels": TRUTH_LIMIT} if not resampling else {}),
             }
