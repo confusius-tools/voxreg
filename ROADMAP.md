@@ -3,23 +3,24 @@
 Open work only; completed items live in the Git history. Work one item at a time,
 then stop for review and a separate commit.
 
-- **Rerun the benchmark matrix.** The fixed-200 run at `9107b0e` passes every
-  voxreg case, including 3D SyN on CPU and CUDA. Rerun it at the current revision:
-  Mattes MI replaced Gaussian MI, SyN export and finished-frame work changed, and
-  the NCC fixes changed float32 trajectories at roundoff level. Update the memory
-  and speed items below from the new results. [Latest results](PERFORMANCE.md#coruscant-fixed-200-run)
+- **Rerun the benchmark matrix.** Results date from `9107b0e`; float32 roundoff,
+  Mattes MI, SyN export and finished-frame changes have landed since. A Coruscant
+  run of the SyN cases and the lazy rigid, SyN and resampling sweeps is in progress. Update the items below
+  from it. [Latest results](PERFORMANCE.md#coruscant-fixed-200-run)
+- **Step size for large offsets.** With the default `learning_rate=0.1`, Adam
+  moves about 0.1 voxel per update, so the ConfUSIus pair's 8.5-voxel offset
+  needs about 135 updates and stops short at the 100-update default.
+  [Evidence](VALIDATION.md#real-data-comparisons)
 - **CPU 3D+t SyN memory.** The 100-frame CPU recording peaks at 22 GiB, about
   twice FireANTs. Measure how much comes from resident float64 exports versus
   fitting batches before changing either.
 - **Planar CUDA SyN speed.** voxreg remains about 16% slower than FireANTs on the
   100-frame planar recording. Profiling points at launch and field-operation
-  overhead rather than the metric. [Known characteristics](PERFORMANCE.md#known-performance-characteristics)
-- **Lazy SyN and memory scaling.** Extend the cold-input lazy benchmark to SyN,
-  keeping input chunks and fitting batches fixed.
+  overhead rather than the metric. [Known characteristics](PERFORMANCE.md#known-characteristics)
 - **Anatomical accuracy.** Build image-pair, recording and atlas cases on their
   native grids, set quality limits for each workflow, then measure how intensity
   preprocessing, mutual information and coarse-to-fine fitting affect accuracy and
-  runtime. [Real-data evidence and limits](VALIDATION.md#real-data-comparisons-historical)
+  runtime. [Real-data evidence and limits](VALIDATION.md#real-data-comparisons)
 - **B-spline benchmark and ConfUSIus switch.** Add B-spline rows to the
   resident benchmark matrix, with SimpleITK's B-spline registration as the
   comparison, then replace ConfUSIus's SimpleITK calls with `transform="bspline"`.

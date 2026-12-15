@@ -69,8 +69,8 @@ z/y/x coordinates in mm.
 
     ---
 
-    Translation, rigid, affine and symmetric nonlinear (SyN) stages, with
-    multi-resolution fitting and per-stage overrides.
+    Translation, rigid, affine, symmetric nonlinear (SyN) and B-spline stages,
+    with multi-resolution fitting and per-stage overrides.
 
 -   [:lucide-film:{ .lg .middle } **Motion Correction**](api/registration.md)
 
@@ -82,8 +82,8 @@ z/y/x coordinates in mm.
 
     ---
 
-    Apply affine matrices or displacement fields to images and labelled maps,
-    keeping original intensities and dtype.
+    Apply affine, displacement-field, B-spline or composite transforms to images
+    and labelled maps, keeping original intensities and dtype.
 
 -   [:lucide-hard-drive:{ .lg .middle } **Lazy Recordings**](api/lazy.md)
 

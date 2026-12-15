@@ -5,8 +5,8 @@ This file guides AI coding agents working in this repository.
 ## What is voxreg
 
 voxreg is a Python library for batched physical-space image registration of VoxelData
-arrays, including translation, rigid, affine, and symmetric normalization (SyN)
-registration, resampling, and motion correction. Dask recordings execute as bounded
+arrays, including translation, rigid, affine, symmetric normalization (SyN) and cubic
+B-spline registration, resampling, and motion correction. Dask recordings execute as bounded
 eager time batches. Registration fitting runs in PyTorch on
 CPU or CUDA; spatial data and geometry use VoxelData.
 
@@ -162,7 +162,7 @@ Commit messages follow [Commitizen](https://commitizen.github.io/cz-cli/):
 
 Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`.
 
-Use a concise scope when it clarifies the affected area, such as `syn`, `metrics`,
+Use a concise scope when it clarifies the affected area, such as `syn`, `bspline`, `transforms`, `metrics`,
 `rigid`, `stages`, `masks`, `pyramid`, `fields`, `sampling`, `geometry`,
 `resampling`, `lazy`, `tests`, or `examples`. Omit the scope when the change spans
 the package broadly.

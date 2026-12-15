@@ -14,26 +14,17 @@ Batched physical-space image registration with **PyTorch** and
 - Translation, rigid, affine, symmetric nonlinear (SyN) and cubic B-spline registration.
 - Single image pairs or motion correction of recordings, on CPU or CUDA.
 - Independent fixed/moving grids, with original intensities and dtype retained.
+- Dask recordings processed in bounded time chunks.
 
 ## Installation
 
-Requires **Python 3.12–3.14**.
+Requires **Python 3.12–3.14**. CUDA requires a compatible GPU and PyTorch build.
 
 ```bash
 pip install voxreg
 ```
 
-For development, from a source checkout:
-
-```bash
-git clone https://github.com/confusius-tools/voxreg.git
-cd voxreg
-uv sync
-```
-
-VoxelData provides spatial geometry and I/O; registration itself runs in PyTorch.
-voxreg owns its Rich progress display and does not depend on ConfUSIus. CUDA
-requires a compatible GPU and PyTorch installation.
+For development, clone the repository and run `uv sync`.
 
 ## Quick start
 
@@ -50,220 +41,114 @@ print(result["diagnostics"])
 vd.save(result, "registration.zarr")
 ```
 
-For a recording, the first frame is the default reference and is preserved exactly. For
-a single image pair, pass `voxreg.register(moving, fixed)`. Both `register` and
-`resample` default to `device="auto"`: CUDA when available, otherwise CPU. Use
-`device="cpu"` or `device="cuda"` to select explicitly. CUDA execution errors
-propagate, including out-of-memory errors; there is no CPU retry. Results remain
-NumPy-backed on CPU for eager calls; Dask inputs retain lazy outputs.
-Eager registration records the device in `result["diagnostics"].attrs["device"]`;
-lazy diagnostics expose worker-resolved `execution_device` per frame.
+A recording is registered to its first frame by default, which is preserved
+exactly. For an image pair, call `voxreg.register(moving, fixed)`. `register` and
+`resample` default to `device="auto"`: CUDA when available, otherwise CPU. CUDA
+errors, including out-of-memory errors, propagate; there is no CPU retry.
 
 ## Result tree
 
-Both eager and lazy registration return a native `xarray.DataTree`:
+`register` returns an `xarray.DataTree`:
 
 ```text
 /
 ├── images       registered, valid (VoxelData on the fixed grid)
-├── diagnostics  summary fit and execution diagnostics
-├── forward      transform subtree: matrix, or 0/matrix + 1/displacement (SyN) or 1/coefficients (B-spline)
-├── inverse      transform subtree: matrix, or 0/displacement + 1/matrix for SyN and B-spline
-└── stages       0, 1, ... (diagnostic leaves for explicit pipelines only)
+├── diagnostics  per-frame fit and execution diagnostics
+├── forward      fixed→moving transform (with return_transforms=True)
+├── inverse      moving→fixed transform (with return_transforms=True)
+└── stages       0, 1, ... per-stage diagnostics (pipelines only)
 ```
 
-Forward transforms are fixed→moving world pulls; inverse transforms are
-moving→fixed pulls; transform subtrees are present only with
-`return_transforms=True`. Displacement fields use VoxelData dimensions
-`([time,] world_component, k, j, i)`, with components labelled z/y/x. Both SyN
-residual fields live on the fixed grid. Spatial coordinates are
-local to leaf nodes; the root has no shared grid. Image variables are named
-`registered` and `valid`; map variables are named `transform`. Test optional
-groups with `"forward" in result`, and use `result["diagnostics"].to_dataset()`
-for a node's Dataset.
+`valid` marks output samples supported by the moving image; outside samples hold
+the frame's minimum. Outputs keep the moving dtype and time labels. Read a node's
+Dataset with `result["diagnostics"].to_dataset()`.
 
 ## `voxreg.register`
 
-```python
-result = voxreg.register(
-    moving,
-    fixed=None,
-    transform="rigid",
-    moving_intensity_scaling=None,
-    fixed_intensity_scaling=None,
-    device="auto",
-    return_transforms=False,
-)
-```
-
 | Argument | Purpose |
 | --- | --- |
-| `moving`, `fixed` | VoxelData with physical length units: eager `(k, j, i)` pairs or NumPy/Dask `(time, k, j, i)` recordings. `fixed` is spatial-only and required for a single image. |
-| `transform` | `"translation"`, `"rigid"` (default), `"affine"`, `"syn"`, `"bspline"`, a `Stage`, or a sequence of model names/`Stage` specifications. Slices use `k=1`; volumes have at least two samples on each axis. |
-| `initialization` | Optional `"center_geometry"`, `"center_moments"`, `"align_planes"` or a fixed→moving world matrix. Defaults to identity. |
-| `initial_transform` | A shared 4 × 4 starting pose or one matrix per moving frame, in time order. For example, pass a previous rigid fit’s `result.vr.forward` to refine each frame. When the first frame is the reference, its matrix must be identity. |
-| `fixed_mask`, `moving_mask` | Optional boolean ROI VoxelData in their own physical grids. Fixed mask is spatial-only; moving mask can be shared or per-frame with matching time labels. Masks restrict fitting at every stage and level. |
-| `moving_intensity_scaling`, `fixed_intensity_scaling` | Independent fitting-only transforms: `None` (default), `"log1p"`, `"sqrt"` or a positive finite power exponent. Fixed scaling applies only to an explicit fixed image. |
-| `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Optional lower/upper percentile pairs on the 0–100 scale, e.g. `(1, 99)`. Disabled by default; clip each image independently before intensity transforms. |
-| `metric` | Default `None` uses local squared NCC for SyN and global squared NCC for the other models. `"ncc"` selects global NCC and `"local_ncc"` local NCC for any model; local NCC tolerates smooth intensity variation such as depth attenuation but only captures offsets of about `cc_radius` voxels per pyramid level. `"mi"` selects Mattes mutual information for linear models and B-spline. |
-| `mi_bins` | Mattes MI histogram bins, including padding (default `32`, range `5`–`256`). |
-| `resample_interpolation` | Final resampling of original intensities: `"linear"` (default), `"nearest"` or cubic `"bspline"`. Fitting always uses linear interpolation. |
-| `batch_size` | Eager fitting batch limit, chosen automatically inside workers for lazy calls. Lazy task sizes follow temporal source chunks independently; an explicit limit can be smaller than a chunk. |
-| `max_iterations` | Per-frame update limit at each level: an integer (default `100`) or one integer per level. Inspect diagnostics rather than assuming convergence. |
-| `shrink_factors`, `smoothing_sigmas` | Explicit coarse→fine downsampling factors and Gaussian image smoothing standard deviations in mm. Defaults `(1,)` and `(0.0,)` retain native-resolution fitting. |
-| `cc_radius` | Local NCC radius in voxels, for any stage that uses local NCC; default `2` gives a rectangular window of width `5`. |
-| `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing standard deviations in voxels, before update composition and on the accumulated field respectively; defaults `1.5` and `0.5`. Zero disables the corresponding smoothing but still fixes the field boundary at zero, unlike ITK, which skips both. |
-| `bspline_mesh_size` | B-spline mesh cells along k, j and i, or one count for all axes, as ITK's `transformDomainMeshSize`; default `10`. The lattice has `mesh + 3` control points per axis; planes ignore the k count. |
-| `device`, `progress` | Device defaults to `"auto"` (CUDA when available, otherwise CPU); explicit `"cpu"`/`"cuda"` are supported. Progress defaults to `"auto"`, or use `False` to silence it. |
-| `return_transforms` | Opt into forward and inverse transforms, read with `result.vr.forward`/`inverse`: an `Affine` for linear models, an affine-plus-residual `Composite` for SyN and B-spline. SyN residual fields can be much larger than the images. |
+| `moving`, `fixed` | VoxelData with physical length units: `(k, j, i)` pairs or NumPy/Dask `(time, k, j, i)` recordings. `fixed` is spatial-only. Slices use `k=1`. |
+| `transform` | `"translation"`, `"rigid"` (default), `"affine"`, `"syn"`, `"bspline"`, a `Stage`, or a sequence of them. |
+| `initialization` | `"center_geometry"`, `"center_moments"`, `"align_planes"` or a fixed→moving world matrix. Defaults to identity. |
+| `initial_transform` | Starting transform: a 4 × 4 matrix, one matrix per frame, or an affine `Transform` such as a previous fit's `result.vr.forward`. |
+| `fixed_mask`, `moving_mask` | Boolean ROI VoxelData on their own grids; see [ROI masks](#roi-masks). |
+| `metric` | `"ncc"`, `"local_ncc"` or `"mi"`; see [metrics](#metrics). |
+| `moving_intensity_scaling`, `fixed_intensity_scaling` | Fitting-only `"log1p"`, `"sqrt"` or a positive power. |
+| `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Fitting-only percentile clipping, e.g. `(1, 99)`. |
+| `learning_rate`, `max_iterations` | Step size, roughly in voxels per update (default `0.1`), and per-level update limit (default `100`). |
+| `shrink_factors`, `smoothing_sigmas` | Coarse→fine pyramid; see [stages and pyramids](#stages-and-pyramids). |
+| `cc_radius` | Local NCC window radius in voxels (default `2`, a width-5 window). |
+| `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing of each update and of the accumulated field, in voxels (defaults `1.5`, `0.5`). Larger values give smoother fields. |
+| `bspline_mesh_size` | B-spline mesh cells per axis, as ITK's `transformDomainMeshSize` (default `10`). |
+| `resample_interpolation` | Final resampling: `"linear"` (default), `"nearest"` or cubic `"bspline"`. Fitting is always linear. |
+| `return_transforms` | Whether to add the `forward`/`inverse` transforms. |
 
-Inputs are not modified; outputs retain the moving dtype and time labels. Use
-`valid` to exclude out-of-bounds padding from analysis.
+Other options cover batching, convergence, progress and callbacks; see
+`help(voxreg.register)`. Inputs are never modified.
 
-The `syn_` options apply only to `transform="syn"`; nondefault values with linear
-models raise an error. In a pipeline containing SyN, shared `syn_` options apply
-only to its SyN stage. A shared `cc_radius` applies only to stages that use local
-NCC. Smoothing values are standard deviations, not ANTs field
-variances. Local CC uses a uniformly weighted rectangular window.
+## Transforms
 
-With `return_transforms=True`, `result.vr.forward` is the physical pull from
-fixed world to moving world, in **z/y/x, mm**, and `result.vr.inverse` the
-reverse pull. Linear models return an `Affine`, with
-**`moving_world = matrix @ fixed_world`**. SyN returns a `Composite` that
-applies a residual `DisplacementField` and then the affine seed, in ITK order:
-`Composite((Affine(A), DisplacementField(u)))` maps `p` to `A(p + u(p))`. Its
-inverse is `Composite((DisplacementField(v), Affine(A⁻¹)))`; both residuals live
-on the fixed grid. B-spline returns `Composite((Affine(A), BSpline(c)))`, with
-coefficients on a control lattice spanning the fixed image, and the same
-fixed-grid inverse form. The tree stores each transform as a subtree, so
-`voxeldata.save` and `voxeldata.load_tree` round-trip it, and `result.vr` reads
-it back. `voxreg.sample_displacement(transform, grid)` evaluates any transform
-as one dense displacement field, for example to export it.
+With `return_transforms=True`, `result.vr.forward` maps fixed world points to
+moving world points (**z/y/x, mm**), and `result.vr.inverse` the reverse:
 
-Pass original linear intensities when using `center_moments`; logarithms and other
-nonlinear preprocessing change its centroid weights. Noncoplanar slice pairs
-need compatible initialization. SyN and B-spline do not support mixed slice/volume inputs.
-See [lazy execution](#lazy-recordings-and-resampling) for Dask contracts.
+| Model | `forward` | `inverse` |
+| --- | --- | --- |
+| Linear | `Affine(A)`: `moving = A @ fixed` | `Affine(A⁻¹)` |
+| SyN | `Composite((Affine(A), DisplacementField(u)))`: `p ↦ A(p + u(p))` | `Composite((DisplacementField(v), Affine(A⁻¹)))` |
+| B-spline | `Composite((Affine(A), BSpline(c)))` | Same form as SyN |
 
-For all options, including optimizer controls and callbacks, use
-`help(voxreg.register)` or read the [API docstring](src/voxreg/registration.py).
+Composites list members in ITK order, last applied first. Residual fields and
+B-spline lattices live on the fixed grid. Fields have dimensions
+`([time,] world_component, k, j, i)`. `vd.save` and `vd.load_tree` round-trip
+the transforms, and `voxreg.sample_displacement(transform, grid)` evaluates any
+of them as one dense field.
 
-## Fitting winsorization
-
-Optionally clip fitting outliers without modifying input images or output
-intensities:
+Apply transforms without fitting with `voxreg.resample`:
 
 ```python
-result = voxreg.register(
-    moving, fixed,
-    moving_winsorize_percentiles=(1, 99),
-    fixed_winsorize_percentiles=(1, 99),
-)
+result = voxreg.register(moving, fixed, return_transforms=True)
+resampled, valid = voxreg.resample(moving, fixed, result.vr.forward)
+reverse, reverse_valid = voxreg.resample(fixed, moving, result.vr.inverse)
 ```
 
-Both controls default independently to `None` (disabled). Supply two finite,
-non-boolean bounds with `0 <= lower < upper <= 100`. Bounds are computed with
-`numpy.percentile(method="linear")` over each complete native image/frame,
-including zeros and values outside masks. Clip signed intensities **before**
-log1p/square root/power transforms, metric ranges and pyramid smoothing. Clipping
-is not a magnitude operation and does not normalize across time chunks.
+Use `interpolation="nearest"` for labels or masks. Nearest ties pick the even
+index. Cubic `"bspline"` interpolation keeps overshoot for floating outputs and
+rounds to nearest-even, then clips, for integer outputs.
 
-The implicit first-frame reference uses moving clipping; non-`None` fixed bounds
-require an explicit fixed image. Settings apply to all stages, each starting
-from originals. Native moment weights, output dtype/intensities and geometric
-support remain unchanged. Constant clipped moving frames use the usual
-invalid-metric status; constant clipped fixed images raise an error. Nonfinite
-percentile interpolation bounds raise a descriptive error. No percentile preset
-is enabled or anatomically qualified; clipping may suppress genuine structures.
+## Metrics
 
-## Fitting intensity scaling
+| Metric | Default for | Use |
+| --- | --- | --- |
+| `"ncc"`: global squared NCC | Linear, B-spline | Same contrast, uniform gain. |
+| `"local_ncc"`: squared NCC in `cc_radius` windows | SyN | Smoothly varying gain, such as depth attenuation. |
+| `"mi"`: Mattes mutual information | — | Different contrasts. Linear and B-spline only. |
 
-Both scaling arguments default to `None`: no nonlinear transform, preserving
-signed values before numerical metric conditioning. An omitted fixed transform
-does not inherit the moving transform.
+Global NCC can only absorb a smooth intensity gain by misaligning, and a
+B-spline even warps to imitate it. Local NCC avoids this but only captures
+offsets of about `cc_radius` voxels per pyramid level: seed it with a global fit
+or use a pyramid for large offsets. MI uses ITK's Mattes binning (`mi_bins`,
+default 32) over each image's full min/max range; objectives are negative MI in
+nats. Lower objectives are better for every metric.
 
-`"log1p"` computes `ln(1 + abs(x))`, preserving zeros without a floor or global
-reference. Its compression depends on the absolute intensity scale: values much
-smaller than 1 barely change, while large values behave like natural log.
-`"sqrt"`/numeric powers compute `abs(x)**exponent`, following ConfUSIus's magnitude
-convention. Exponents must be positive and finite; booleans are invalid. Signed
-inputs are allowed but magnitude transforms discard their signs. All-zero
-recordings and constant fixed fitting images remain invalid.
+### Intensity preprocessing
 
-Transforms are evaluated in float64 before metric-range preparation/pyramids and
-float32 fitting. Power overflow raises a descriptive error; underflow rounds to
-zero and may erase contrast. Final resampling always uses original intensities
-and dtype, and moment initialization uses original nonnegative native weights.
-Masks restrict fitting samples, not transforms or their reductions.
-
-Global NCC scales each image by its largest absolute value. For double, integer,
-or transformed inputs, it also subtracts an offset and rescales the remaining
-contrast before float32 fitting. Local NCC and MI map each image's minimum and
-maximum to 0 and 1. For local NCC, subtracting the minimum preserves small
-intensity differences on a bright background. Each range covers one full image,
-including pixels outside masks, and is computed independently for each frame.
-
-The implicit reference reuses the transformed first moving frame and its output
-is preserved exactly. Non-`None` fixed scaling without an explicit fixed image is
-an error. Stages transform originals afresh, never a previous stage's fitting
-image.
+Fitting images can be clipped and transformed independently for moving and
+fixed images; outputs always resample the original intensities.
+`*_winsorize_percentiles=(lower, upper)` clips each image or frame to its own
+percentiles, computed over the whole image, then `*_intensity_scaling` applies
+`ln(1 + |x|)` (`"log1p"`) or `|x| ** p` (`"sqrt"` or a power `p`). Fixed options
+require an explicit fixed image. With `center_moments`, pass linear intensities:
+the centroid uses the original images.
 
 ## Physical units
 
-World coordinates may use VoxelData length units: `m`, `cm`, `mm`, `um`/`µm`
-or `nm`. Fixed images, moving images and masks may each use different units.
-Voxreg converts their geometry to **mm internally**, without changing inputs.
-Image outputs retain the reference/fixed grid's native coordinates and length
-unit; intensity units and dtype still come from the moving image.
-
-Exported matrices and displacement components, physical motion diagnostics,
-bare matrix seeds and `smoothing_sigmas` remain in **mm**. CC radii and SyN
-deformation smoothing remain in **voxels**. Labelled matrix seeds and resampling
-transforms may declare other supported length units through `spatial_units`;
-only matrix translations are scaled, since linear coefficients are dimensionless.
-Matrices map world coordinates expressed in one common declared length unit,
-not separately in each input image's native unit.
-Displacement fields must declare `spatial_units` for their values; their grid's
-coordinate unit is independent. A field must match the physical reference grid
-without implicit regridding, even when the grid units differ.
-
-`position_to_world(data)` returns the array-position affine in mm. Request a
-different output unit explicitly, for example `position_to_world(data, units="um")`.
-These are spatial coordinate units, separate from intensity `attrs["units"]`.
-Unknown or non-length units are rejected rather than assigned an assumed scale.
-
-## Mutual information
-
-Use MI for an explicit alternative to intensity correlation, for example when
-the images have different contrast:
-
-```python
-result = voxreg.register(
-    moving,
-    fixed,
-    transform=(voxreg.Stage("rigid", metric="mi"), "syn"),
-    moving_intensity_scaling=None,
-    fixed_intensity_scaling=None,
-)
-```
-
-This fits rigid with Mattes MI and SyN with its default local NCC. Set shared
-`metric="mi"` for a linear-only pipeline, or set `metric` and `mi_bins` per
-`Stage`. SyN requires `"ncc"`, `"local_ncc"`, or its default because Mattes MI
-only differentiates the moving image.
-
-Mattes MI assigns fixed intensities to one bin (boxcar) and spreads moving
-intensities over up to four bins (cubic B-spline). Each native fitting image is
-mapped from its own min/max to `[0, 1]` after intensity preprocessing but before
-pyramid smoothing. Only supported ROI samples contribute to the histogram, but
-intensities outside the ROI still affect the range. Unlike ITK, which can derive
-ranges from masks or sampled regions, voxreg keeps these full-image ranges
-throughout fitting.
-
-`diagnostics.objective` and `RegistrationUpdate.objective` report **negative
-Mattes MI in nats**; lower is better. The diagnostics record bins, kernels and
-range policy. Scores are not interchangeable with the former Gaussian estimator
-or necessarily with ANTs/ITK under different preprocessing or sampling.
+World coordinates may use `m`, `cm`, `mm`, `um`/`µm` or `nm`, independently for
+each image and mask. Geometry is converted to mm internally; image outputs keep
+the fixed grid's coordinate unit. Matrices, displacements, `smoothing_sigmas` and
+motion diagnostics are in **mm**; `cc_radius`, SyN sigmas and B-spline meshes
+are in **voxels**. Labelled transforms may declare another unit through
+`spatial_units`. `voxreg.position_to_world(data)` returns the array-position
+affine in mm. Unknown units are rejected.
 
 ## ROI masks
 
@@ -272,311 +157,87 @@ result = voxreg.register(
     moving, fixed,
     fixed_mask=fixed_brain_mask,
     moving_mask=moving_brain_mask,
-    transform=("rigid", "affine", "syn"),
 )
 ```
 
-Masks must be NumPy- or Dask-backed boolean VoxelData with supported physical length units.
-Convert binary integer masks explicitly with `mask.astype(bool)`. Their shape,
-spacing, origin and orientation may differ from the images. The fixed mask is
-spatial-only; a spatial moving mask broadcasts across recording frames, while
-per-frame masks must have exactly matching time labels. Either mask can be omitted.
+Masks are boolean VoxelData with their own shape, spacing and orientation. The
+fixed mask is spatial-only; a moving mask is shared across frames or has the
+recording's time labels. A sample contributes only if it lies in both ROIs and
+in the image support, with ITK's physical cell membership. Masks apply to every
+stage and pyramid level, unlike ANTsPy's final-stage default. They restrict the
+metric only: they don't crop images, clip outputs or confine deformation.
+`diagnostics.roi_valid_fraction` reports the final ROI coverage.
 
-Following ITK's physical-mask model, each candidate pull samples the original
-mask's binary voxel cells, with half-index ties rounded upwards. Both supplied
-ROIs and geometric image support must include a point for it to contribute.
-For SyN, both masks follow their own halfway maps, including the affine seed on
-the moving side. Masks are evaluated directly at each pyramid level and are never
-Gaussian-smoothed or repeatedly resized into soft weights. Local NCC excludes
-masked neighbours from its statistics as well as excluding masked centres.
+## Stages and pyramids
 
-Image interpolation, image-pyramid smoothing, intensity scaling and automatic
-initialization keep their existing behaviour. Pixels outside an ROI can therefore
-influence image values near its boundary through interpolation or smoothing.
-Masks do not zero or crop the input images, clip the output, or force deformation
-to vanish outside the ROI. Shared masks apply to every stage and level; this
-differs from ANTsPy's default final-stage-only mask policy.
-
-`result["images/valid"]` and `diagnostics.valid_fraction` still describe geometric output
-support. With masks, `diagnostics.roi_valid_fraction` separately reports the
-fraction of native fixed-grid centres inside both ROIs and image support at the
-returned endpoint map. For SyN this is an endpoint diagnostic, separate from its
-halfway fitting objective. Empty/tiny intersections can fail explicitly with
-insufficient overlap or invalid statistics; coverage is not registration confidence.
-
-## Staged registration
-
-Pass a sequence for a pipeline using the existing model defaults:
-
-```python
-result = voxreg.register(
-    recording,
-    transform=("rigid", "affine"),
-    shrink_factors=(2, 1),
-    smoothing_sigmas=(0.1, 0.0),
-)
-```
-
-Shared fitting arguments apply to each stage. Use `Stage` to override only the
-options that differ:
+Pass a sequence to run a pipeline. Shared arguments apply to every stage, and
+`Stage` overrides options for one stage:
 
 ```python
 result = voxreg.register(
     moving, fixed,
-    transform=(
-        "rigid",
-        "affine",
-        voxreg.Stage("syn", max_iterations=(50, 25)),
-    ),
+    transform=("rigid", "affine", voxreg.Stage("syn", max_iterations=(50, 25))),
     shrink_factors=(2, 1),
-    smoothing_sigmas=(0.1, 0.0),  # image sigma in mm, chosen for these images
+    smoothing_sigmas=(0.1, 0.0),  # Gaussian standard deviations in mm
     max_iterations=(100, 50),
-    return_transforms=True,
 )
 ```
 
-Settings follow **model defaults → shared arguments → explicit stage overrides**.
-`Stage` accepts iteration, pyramid, learning-rate, convergence and SyN controls;
-device, batching, intensity scaling, output interpolation and callbacks are shared.
-Unset stage options inherit the shared value. There are no named workflow presets.
+Stages follow translation → rigid → affine → SyN or B-spline, skipping models as
+needed; the nonlinear model must be last. Each stage starts from the previous
+complete transform and fits the original images. A frame that fails keeps its
+best valid transform and skips later stages. `result["stages/0"]`, ... hold each
+stage's diagnostics; `result["diagnostics"]` summarizes the final stage.
 
-Stages must follow translation→rigid→affine→SyN, skipping models as needed;
-repeated/reversed stages are rejected and SyN must be last. Initialization runs
-once, and complete transforms carry forward with a fixed physical pivot. Every
-stage fits the original images. Original intensities are sampled once for final
-output; exported transforms describe the complete final mapping.
+Every model accepts a coarse→fine pyramid: `shrink_factors` are nonincreasing
+integers and `smoothing_sigmas` Gaussian standard deviations in mm, one per level.
+`max_iterations` can be one value or one per level. Choose sigmas for your voxel
+spacing; there is no preset. Output is always resampled on the original fixed
+grid. Per-level counts, statuses and objectives are in the diagnostics; objectives
+from different levels or stages are not comparable.
 
-Each recording frame has its own stage outcomes. Convergence and reaching an
-iteration limit permit continuation. Registration failure stops that frame's
-pipeline and retains its best valid transform; later stages mark it `skipped`.
-Other frames continue, and an implicit first-frame reference is preserved exactly.
+## Lazy recordings
 
-`result["stages/0"]`, `result["stages/1"]`, etc. retain each stage's pyramid
-diagnostics and zero-based `stage`/`transform` attributes.
-`result["diagnostics"]` describes the final model, preserves any earlier failure
-status and sums updates across all stages. Its level variables describe only the
-final stage; consult the `stages` subtree for earlier levels. Phase timings sum
-stage timings; `stage_overhead_seconds` records validation/orchestration overhead.
-Convergence windows restart at every stage and level. A summary `converged`
-status describes the final stage/level; it does not assert that every earlier
-stage converged. Objectives from different metrics or levels are not combined.
-
-Progress callbacks count completed stage/frame work units, with a total of
-`number_of_frames * number_of_stages`, including skipped frames. In `callback`
-updates, `n_iterations` resets per stage and level, and objectives from different
-stages/levels must not be compared. Reports run stage by stage.
-
-## Multi-resolution fitting
-
-All models accept explicit coarse-to-fine schedules:
+Dask-backed recordings, masks or seeds make `register` lazy. Spatial image pairs
+stay eager. `resample` also accepts lazy images and transforms.
 
 ```python
-result = voxreg.register(
-    moving, fixed,
-    transform="syn",
-    shrink_factors=(4, 2, 1),
-    smoothing_sigmas=(2.0, 1.0, 0.0),  # Gaussian standard deviations in mm
-    max_iterations=(100, 50, 25),
-)
-```
-
-Choose smoothing for your physical voxel spacing and image content; this example
-is not a recommended preset. A scalar `max_iterations` applies at every level.
-Both schedules must have the same length. Shrink factors are positive integers
-in nonincreasing order; sigmas are finite and nonnegative.
-
-Each level smooths the prepared native fitting images before striding their
-original grids. Singleton axes remain singleton, and active axes retain at least
-two samples. Trailing samples can be omitted by striding. Linear world matrices
-and both SyN halfway fields carry between levels, with fresh optimizer and
-convergence state. Original intensities are sampled once for the final output
-on the original fixed grid, even if the final shrink factor exceeds one.
-
-`diagnostics.level_n_iterations`, `level_status` and `level_objective` describe
-each level; `shrink_factor`, `smoothing_sigma` (mm) and `iteration_budget` describe
-the schedule. The usual `n_iterations` sums actual updates across levels;
-`objective` describes the final level, and `status` includes final safety checks.
-Failed or converged frames are retried at the next level. Callback
-`n_iterations` restart at each level, with reports ordered coarse to fine within each batch;
-losses from different levels must not be compared.
-
-Image smoothing in mm is separate from `syn_update_sigma` and `syn_total_sigma`,
-which remain field smoothing standard deviations in **current-level voxels**.
-
-## Final image interpolation
-
-Use `resample_interpolation="bspline"` in `register` for cubic B-spline
-resampling of the original intensities, in either 2D or 3D:
-
-```python
-result = voxreg.register(moving, fixed, resample_interpolation="bspline")
-```
-
-Fitting stays linear, and the default final interpolation is also linear.
-Offline `resample` uses its `interpolation` argument and accepts the same three
-methods. Registration and replay both accept samples up to 0.00001 voxel
-beyond the outermost sample centers. Singleton axes use the full voxel width,
-including the lower face and excluding the upper face. Slice-to-volume and
-volume-to-slice sampling use this full-width rule on every axis.
-
-Cubic interpolation prepares spline coefficients once per source batch, then
-samples the original image once. This coefficient prefilter is not Gaussian
-smoothing. Coefficients and evaluation use float64 on the selected CPU/CUDA
-device. Whole-sample mirror extension supplies stencil neighbours at boundaries;
-the existing geometric validity mask and per-frame minimum outside fill remain
-unchanged. A wider stencil does not shrink valid support.
-
-Floating outputs retain spline overshoot, including negative values from
-nonnegative inputs; values outside the original floating dtype's finite range
-raise an error. Integer outputs use nearest-even rounding and dtype clipping.
-Cubic sampling rounds intensity differences before adding the background back.
-This keeps small differences visible even in very bright images.
-Outputs retain the moving image dtype. Cubic uses additional coefficient memory
-and is not performance-qualified yet. Use nearest for categorical labels;
-label-aware interpolation remains deferred.
-
-## Apply transforms offline
-
-`voxreg.resample` applies exported maps without fitting, on CPU or CUDA. For a
-spatial image pair:
-
-```python
-result = voxreg.register(moving, fixed, return_transforms=True)
-resampled, valid = voxreg.resample(moving, fixed, result.vr.forward, device="cuda")
-reverse, reverse_valid = voxreg.resample(fixed, moving, result.vr.inverse, device="cuda")
-```
-
-The reference must be spatial-only; for a recording use a spatial frame as the
-reference. Composites are evaluated on that grid first; bare displacement
-DataArrays must match it exactly. Original dtype and
-time labels are retained; use `interpolation="nearest"` for labels or masks.
-Halfway between two source positions (within 1e-9 voxels, absorbing affine
-roundoff), `resample` and registration outputs choose the even array index on
-that axis. For example, 0.5 selects index 0 and 1.5 selects index 2.
-See `help(voxreg.resample)` for broadcasting, batching and support conventions.
-
-## Lazy recordings and resampling
-
-Dask-backed recordings, fixed images, masks or seeds make `register` return lazy
-images, validity, diagnostics and optional maps. Spatial registration pairs remain
-eager: compute those images first. `resample` also supports lazy spatial images,
-shared/per-frame matrices and dense fields, including eager/lazy combinations.
-A lazy reference image alone does not force lazy resampling: its intensities are
-unused. Geometry, option types and time labels are checked without reading pixels;
-finite values, integer ranges, moments and numeric transform checks occur in tasks
-and may fail at compute/write time.
-
-```python
-result = voxreg.register(
-    recording.chunk(time=16), fixed,
-    device="auto", return_transforms=True,
-)
+result = voxreg.register(recording.chunk(time=16), fixed, return_transforms=True)
 write = vd.save(result, "registration.zarr", compute=False)
 write.compute(scheduler=voxreg.bounded_threads, num_workers=4)
-# For small results only: computed = result.compute().
 ```
 
-Each task handles one temporal source chunk and runs its full stage/pyramid
-pipeline eagerly. The worker chooses a CPU/GPU fitting batch size using the
-existing memory policy. For example, a 16-frame input chunk can be fitted in
-batches of 4; `batch_size=4` forces that fitting limit without rechunking input.
-The fixed/reference image is a shared dependency;
-per-image conditioning and winsorization do not depend on time chunks. Optional
-maps and every stage/level diagnostic project the same fit. Compute related
-outputs **jointly** to avoid repeating registration; separate `.compute()` or
-writes rerun it unless you persist results. `.compute()` of a whole image still
-requires RAM for that complete output; incremental writes do not.
+- **Tasks.** Each task loads one complete temporal source chunk, runs the whole
+  pipeline and picks its own fitting batch inside the worker. The chunk and its
+  outputs must fit worker RAM; only the fitting batch must fit VRAM. Very small
+  chunks make graphs slow to build: group storage chunks, for example
+  `vd.load_array(path, chunks={"time": 300})`.
+- **Compute outputs together.** Images, maps and diagnostics share one fit. Save
+  the whole tree in one write; separate `.compute()` calls or writes repeat the
+  registration.
+- **Scheduling.** Synchronous, threaded, multiprocessing and distributed
+  schedulers work. Fitting runs one task per host CPU or GPU at a time, coordinated
+  by file leases under `~/.cache/voxreg/execution` (`VOXREG_EXECUTION_LOCK_DIR`
+  overrides it) or distributed semaphores. `voxreg.bounded_threads` limits how
+  far reads run ahead of fitting on one machine.
+- **Checks and callbacks.** Geometry, options and time labels are checked when
+  the graph is built; data checks run in tasks and can fail at compute time.
+  Callbacks run in workers with global frame indices. `execution_device`,
+  `execution_task_size`, `execution_batch_size` and `execution_batch_start`
+  diagnostics record what ran.
 
-Task boundaries follow moving temporal chunks, or time-chunked maps/masks/seeds
-when the moving input has none. Spatial-image broadcasting follows map chunks,
-not a synthetic full-recording chunk. Without any temporal Dask source, task sizes
-fall back to an explicit `batch_size` or one frame. Auxiliary time chunks larger
-than the largest primary task chunk are rejected; align them at the data source.
-Very small temporal storage chunks can make graph construction slow and consume
-substantial client memory. Choose a larger aligned multiple when worker RAM allows:
-`vd.load_array(path, chunks={"time": 300})` groups six 50-frame storage chunks.
-This changes task size, not the optimizer's fitting-batch override. It is not a
-universal recommended chunk size.
+Complex IQ data and distributed fitting of one volume are unsupported.
 
-Spatial chunks are assembled into complete volumes within each task. **Rechunking
-cannot avoid reading a larger underlying storage/loader block**. The complete
-source chunk and task outputs must fit worker RAM; only the fitting batch and its
-working state must fit VRAM. Input dependencies can be prefetched by the scheduler; bound
-worker threads, workers per host and storage blocks as well as task size. Dense
-SyN fields remain per-task, not accumulated in one global eager result.
-
-Synchronous, threaded, multiprocessing and distributed Dask execution are supported.
-Device auto selection occurs in workers; there is no CPU retry after CUDA errors.
-Fitting/resampling concurrency is conservatively one task per host CPU or physical
-GPU. Local schedulers coordinate via file leases under `~/.cache/voxreg/execution`.
-Set `VOXREG_EXECUTION_LOCK_DIR` to use a different writable directory shared by
-all local processes that should coordinate. Distributed workers use scheduler semaphore leases. Use one worker per GPU and
-bounded worker memory; separate schedulers/jobs are not a shared resource manager.
-CPU task concurrency is deliberately conservative rather than an automatic tuner.
-For a large recording on one machine, `voxreg.bounded_threads` runs the write
-in groups of at most `num_workers` Dask tasks. Threads finish each group before
-starting the next, so a slow reference read limits how far other reads can get
-ahead. With ordinary `scheduler="threads"`, workers can load a whole recording
-while the first fit waits for its reference. Waiting between groups can reduce
-throughput. Use `scheduler="synchronous"` to run one local task at a time.
-PyTorch can still use its own CPU threads within each fit.
-
-`callback` and progress callables run in tasks, with global frame indices;
-distributed callbacks execute on workers, not the client. They must be serializable.
-Progress callables count stage/frame units as in [staged
-registration](#staged-registration); retries and recomputation repeat
-notifications. Default `progress="auto"` shows one Rich frame bar for local Dask
-execution, with the same style as eager registration. It advances when complete
-source chunks finish, including all stages, and starts only after graph preparation.
-`progress=False`/`None` stays silent; a callable overrides the bar. Distributed
-clients use Dask's dashboard/progress tools instead of a client-side Rich bar. `diagnostics.execution_device`,
-`execution_task_size`, `execution_batch_size` and `execution_batch_start` record
-actual execution. The last field is the task's global start; task size counts
-loaded frames while batch size reports each frame's fitting group, including a
-smaller final group. Lazy
-`batch_*_seconds` timings exclude input loading/scheduler waits and repeat per frame;
-deduplicate by batch start rather than summing them over frames. Data-dependent
-centers are lazy `rotation_center_zyx_mm` variables instead of eager attributes.
-All-zero moving task batches against a nonconstant fixed image produce per-frame
-invalid-metric statuses rather than aborting otherwise independent frames.
-
-VoxelData handles all tree geometry metadata automatically. Save the result
-without first calling `.compute()` or `.persist()`:
-
-```python
-vd.save(result, "registration.zarr")
-stored = vd.load_tree("registration.zarr", chunks={})
-registered = stored["images/registered"]
-valid = stored["images/valid"]
-# Or load just one array:
-registered = vd.load_array(
-    "registration.zarr", group="images", variable="registered", chunks={},
-)
-```
-
-`vd.save(..., compute=False)` returns one delayed write for explicit scheduling.
-Existing stores are protected by default. Failed writes may leave a partial store.
-
-Use **one DataTree/Dataset write** for related outputs. Separate
-`to_zarr(compute=False)` calls can independently optimize/clone the fitting graphs,
-even when later passed together to `dask.compute`; that can repeat registration.
-Map/stage groups are already included when requested, with spatial grids local
-to their leaf nodes.
-
-Small tests cover source release during local writes and Zarr round trips with
-distributed workers. Full-recording peak RAM and VRAM on data larger than
-physical RAM still need workload-specific measurements.
-Complex IQ and distributed fitting of one spatial volume remain unsupported.
-
-## Development and benchmarks
+## Development
 
 ```bash
 just test        # pytest
 just pre-commit  # ruff, ty, codespell and numpydoc validation
+just docs        # build the documentation
 ```
 
-- [Benchmark guide](BENCHMARK.md): registration/resampling runtime, accuracy and peak memory.
-- [Design](DESIGN.md): physical conventions and implementation details.
-- [Validation](VALIDATION.md): correctness checks and known accuracy limits.
+- [Design](DESIGN.md): conventions and implementation.
+- [Validation](VALIDATION.md): what the tests and benchmarks establish.
+- [Performance](PERFORMANCE.md) and [benchmarks](BENCHMARK.md).
 - [Motion-correction example](examples/motion_correction.py), which needs a
-  single-slice four-dimensional NIfTI recording of your own.
+  single-slice 4D NIfTI recording of your own.
