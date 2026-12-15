@@ -185,23 +185,7 @@ class DisplacementField(Transform):
         ValueError
             If the array is not displacement VoxelData.
         """
-        field = self.displacement
-        if (
-            not isinstance(field, xr.DataArray)
-            or "world_component" not in field.dims
-            or list(field.world_component.values) != ["z", "y", "x"]
-            or "spatial_units" not in field.attrs
-        ):
-            raise ValueError(
-                "Displacements must be VoxelData with a world_component dimension "
-                "ordered z/y/x and attrs['spatial_units']."
-            )
-        extra = set(field.dims) - {"time", "world_component", *VOXEL_DIMS}
-        if extra:
-            raise ValueError(
-                f"Unsupported displacement dimensions: {sorted(map(str, extra))}."
-            )
-        validate_registration_geometry(get_field_lattice(field))
+        _validate_lattice_vectors(self.displacement, "Displacements")
 
     def inverse(self) -> Transform:
         """Refuse inversion: a sampled field has no closed-form inverse.
@@ -237,6 +221,117 @@ class DisplacementField(Transform):
         return DisplacementField(
             self.displacement.isel(indexers, missing_dims="ignore", drop=True)
         )
+
+
+@dataclass(frozen=True, eq=False)
+class BSpline(Transform):
+    """Cubic B-spline displacement on a control-point lattice: `x -> x + u(x)`.
+
+    `u(x)` sums the coefficients of the 4 nearest control points per axis,
+    weighted by uniform cubic B-spline basis functions, as in ITK's
+    `BSplineTransform`. Points whose continuous control index lies outside
+    `[1, n - 2]` on any axis of `n` control points get zero displacement, which
+    matches ITK's valid region. A single-slice lattice is a plane and ignores
+    `k`, like `DisplacementField`.
+
+    Attributes
+    ----------
+    coefficients : xarray.DataArray
+        VoxelData on the control lattice with a `world_component` dimension
+        ordered z/y/x, optionally a `time` dimension, and
+        `attrs["spatial_units"]` giving the coefficient length unit. Each
+        lattice axis has at least 4 control points, or exactly 1 along `k`.
+
+    References
+    ----------
+    https://itk.org/Doxygen/html/classitk_1_1BSplineTransform.html
+    """
+
+    coefficients: xr.DataArray
+
+    def __post_init__(self) -> None:
+        """Check components, units, lattice geometry and control-point counts.
+
+        Raises
+        ------
+        ValueError
+            If the array is not coefficient VoxelData on a cubic lattice.
+        """
+        _validate_lattice_vectors(self.coefficients, "B-spline coefficients")
+        sizes = [self.coefficients.sizes[d] for d in VOXEL_DIMS]
+        if sizes[0] == 1:
+            sizes = sizes[1:]
+        if min(sizes) < 4:
+            raise ValueError(
+                "Cubic B-spline lattices need at least 4 control points per axis, "
+                "or exactly 1 along k for planes."
+            )
+
+    def inverse(self) -> Transform:
+        """Refuse inversion: a B-spline has no closed-form inverse.
+
+        Returns
+        -------
+        Transform
+            Never returns.
+
+        Raises
+        ------
+        NotImplementedError
+            Always; registration results provide their inverse transforms.
+        """
+        raise NotImplementedError(
+            "B-splines have no closed-form inverse; use the inverse transform "
+            "returned by registration."
+        )
+
+    def isel(self, **indexers: Any) -> "BSpline":
+        """Select frames of per-frame coefficients.
+
+        Parameters
+        ----------
+        **indexers : object
+            Integer or slice selections keyed by dimension name.
+
+        Returns
+        -------
+        BSpline
+            Selected coefficients.
+        """
+        return BSpline(
+            self.coefficients.isel(indexers, missing_dims="ignore", drop=True)
+        )
+
+
+def _validate_lattice_vectors(values: xr.DataArray, name: str) -> None:
+    """Check that an array holds world vectors on a VoxelData lattice.
+
+    Parameters
+    ----------
+    values : xarray.DataArray
+        Candidate displacements or coefficients.
+    name : str
+        Capitalized description used in error messages.
+
+    Raises
+    ------
+    ValueError
+        If components, units, dimensions or lattice geometry are invalid.
+    """
+    if (
+        not isinstance(values, xr.DataArray)
+        or "world_component" not in values.dims
+        or list(values.world_component.values) != ["z", "y", "x"]
+        or "spatial_units" not in values.attrs
+    ):
+        raise ValueError(
+            f"{name} must be VoxelData with a world_component dimension "
+            "ordered z/y/x and attrs['spatial_units']."
+        )
+    extra = set(values.dims) - {"time", "world_component", *VOXEL_DIMS}
+    if extra:
+        raise ValueError(f"Unsupported {name} dimensions: {sorted(map(str, extra))}.")
+    validate_registration_geometry(get_field_lattice(values))
 
 
 @dataclass(frozen=True)
@@ -337,6 +432,8 @@ def flatten_transform(transform: Transform) -> tuple[Any, list[xr.DataArray]]:
         return "affine", [transform.matrix]
     if isinstance(transform, DisplacementField):
         return "displacement_field", [transform.displacement]
+    if isinstance(transform, BSpline):
+        return "bspline", [transform.coefficients]
     assert isinstance(transform, Composite)
     structures, arrays = [], []
     for member in transform.transforms:
@@ -380,6 +477,8 @@ def unflatten_transform(structure: Any, arrays: list[xr.DataArray]) -> Transform
             return Affine(next(remaining))
         if node == "displacement_field":
             return DisplacementField(next(remaining))
+        if node == "bspline":
+            return BSpline(next(remaining))
         return Composite(tuple(build(member) for member in node))
 
     return build(structure)
@@ -389,8 +488,8 @@ def build_transform_nodes(transform: Transform, path: str) -> dict[str, xr.Datas
     """Lay out a transform as DataTree nodes below `path`.
 
     Each node records its type in `attrs["transform"]`. Affine nodes hold a
-    `matrix` variable, displacement nodes a `displacement` variable, and
-    composite nodes hold their members as children `0`, `1`, ... in ITK order.
+    `matrix` variable, displacement nodes a `displacement` variable, B-spline
+    nodes a `coefficients` variable, and composite nodes hold their members as children `0`, `1`, ... in ITK order.
 
     Parameters
     ----------
@@ -411,6 +510,12 @@ def build_transform_nodes(transform: Transform, path: str) -> dict[str, xr.Datas
         node = xr.Dataset(
             {"displacement": canonicalize_voxeldata(transform.displacement)},
             attrs={"transform": "displacement_field"},
+        )
+        return {path: node}
+    if isinstance(transform, BSpline):
+        node = xr.Dataset(
+            {"coefficients": canonicalize_voxeldata(transform.coefficients)},
+            attrs={"transform": "bspline"},
         )
         return {path: node}
     assert isinstance(transform, Composite)
@@ -443,6 +548,8 @@ def read_transform(node: xr.DataTree) -> Transform:
         return Affine(node.to_dataset()["matrix"])
     if kind == "displacement_field":
         return DisplacementField(node.to_dataset()["displacement"])
+    if kind == "bspline":
+        return BSpline(node.to_dataset()["coefficients"])
     if kind == "composite":
         return Composite(
             tuple(

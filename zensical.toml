@@ -16,6 +16,7 @@ nav = [
         { "Overview" = "api/index.md" },
         { "Registration" = "api/registration.md" },
         { "Resampling" = "api/resampling.md" },
+        { "Transforms" = "api/transforms.md" },
         { "Geometry" = "api/geometry.md" },
         { "Lazy Execution" = "api/lazy.md" },
     ]},

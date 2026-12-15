@@ -53,15 +53,16 @@ can therefore resample unequal grids without estimating geometry as motion.
 
 Opt-in `forward` and `inverse` result groups store both directions for all
 models as transform subtrees: each node names its type in `attrs["transform"]`,
-affine nodes hold `matrix`, displacement nodes hold `displacement`, and
-composite nodes hold members `0`, `1`, ... in ITK order (last applied first).
-`result.vr.forward`/`inverse` rebuild `Affine`, `DisplacementField` and
-`Composite` objects. `voxreg.resample` applies any of them to original
+affine nodes hold `matrix`, displacement nodes hold `displacement`, B-spline
+nodes hold `coefficients`, and composite nodes hold members `0`, `1`, ... in ITK order (last applied first).
+`result.vr.forward`/`inverse` rebuild `Affine`, `DisplacementField`, `BSpline`
+and `Composite` objects. `voxreg.resample` applies any of them to original
 intensities on CPU/CUDA without fitting: matrices directly, other transforms
-after `voxreg.sample_displacement` evaluates them on the reference lattice, one
-task per time chunk for lazy transforms. Fields are interpolated linearly and
-contribute zero displacement beyond half a voxel outside their lattice, as in
-ITK.
+evaluated one frame batch at a time on the reference lattice, eagerly or inside
+each lazy task; `voxreg.sample_displacement` returns the same evaluation as a
+dense field. Fields are interpolated linearly and contribute zero displacement
+beyond half a voxel outside their lattice; B-splines are cubic and contribute
+zero outside the control region where ITK's `BSplineTransform` evaluates them.
 
 ## Models
 
@@ -463,7 +464,7 @@ precision, optimizers, masks, convergence or output conventions.
 | --- | --- |
 | [geometry.py](src/voxreg/geometry.py) | VoxelData validation and array-position geometry |
 | [parameterization.py](src/voxreg/parameterization.py) | Linear parameterization, scaling and seed constraints |
-| [transforms.py](src/voxreg/transforms.py) | `Affine`, `DisplacementField` and `Composite` types and their result-subtree storage |
+| [transforms.py](src/voxreg/transforms.py) | `Affine`, `DisplacementField`, `BSpline` and `Composite` types and their result-subtree storage |
 | [resampling.py](src/voxreg/resampling.py) | Offline world-pull application and transform evaluation on CPU/CUDA |
 | [lazy.py](src/voxreg/lazy.py) | Shared bounded Dask tasks, diagnostic projections and execution limits |
 | [interpolation.py](src/voxreg/interpolation.py) | Final-image cubic coefficients, evaluation and dtype restoration |

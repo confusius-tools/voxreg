@@ -5,12 +5,15 @@ import pytest
 import voxeldata as vd
 import xarray as xr
 from numpy.testing import assert_allclose
+from oracles import to_sitk_image
 from registration_options import RegistrationOptions
 from scipy.ndimage import map_coordinates
+from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
 
 from voxreg import (
     Affine,
+    BSpline,
     Composite,
     DisplacementField,
     position_to_world,
@@ -81,6 +84,65 @@ def test_composite_matches_independent_evaluation_off_grid():
     assert inside.any() and not inside.all()
 
 
+def test_bspline_matches_simpleitk_inside_and_outside_its_domain():
+    import SimpleITK as sitk
+
+    rng = np.random.default_rng(5)
+    shape = (5, 6, 7)
+    lattice = np.eye(4)
+    lattice[:3, :3] = Rotation.from_euler(
+        "zyx", [20, -10, 35], degrees=True
+    ).as_matrix()
+    lattice[:3, :3] *= [2.0, 1.5, 1.0]
+    lattice[:3, 3] = [100.0, -50.0, 20.0]
+    coefficients = make_field(rng, shape, lattice)
+    coefficients = coefficients.copy(data=coefficients.values * 10)
+    # Control indices from -0.61 to beyond n - 1, never integers: the valid
+    # region's closed boundary is a discontinuity that roundoff decides.
+    spacing, offset = 0.37, -0.61
+    step = np.diag([spacing, spacing, spacing, 1.0])
+    step[:3, 3] = offset
+    reference = create_voxeldata(
+        np.zeros((20, 23, 26)), dims=("k", "j", "i"), voxel_to_world=lattice @ step
+    )
+    actual = sample_displacement(BSpline(coefficients), reference, device="cpu")
+
+    oracle = sitk.BSplineTransform(
+        [to_sitk_image(coefficients.sel(world_component=c)) for c in "zyx"], 3
+    )
+    homogeneous = np.vstack(
+        (np.indices(reference.shape).reshape(3, -1), np.ones((1, reference.size)))
+    )
+    points = (position_to_world(reference) @ homogeneous)[:3].T
+    expected = np.array([oracle.TransformPoint(p) for p in points]) - points
+    assert_allclose(actual.values.reshape(3, -1).T, expected, atol=1e-9)
+    inside = np.abs(expected).sum(axis=1) > 0
+    assert 0.01 < inside.mean() < 0.9
+
+    lazy = sample_displacement(
+        BSpline(coefficients.chunk()), reference, device="cpu"
+    ).compute()
+    xr.testing.assert_identical(lazy, actual)
+
+    # A single-slice lattice ignores k: it equals k-constant coefficients.
+    plane = coefficients.isel(k=[2])
+    stacked = coefficients.isel(k=slice(4))
+    stacked = stacked.copy(data=np.repeat(plane.values, 4, axis=1))
+    planar = sample_displacement(BSpline(plane), reference, device="cpu")
+    replicated = sample_displacement(BSpline(stacked), reference, device="cpu")
+    planar_k = planar.values.reshape(3, reference.shape[0], -1)
+    assert_allclose(planar_k, np.broadcast_to(planar_k[:, :1], planar_k.shape))
+    # Inside the replicated lattice's k range, 4 equal slices sum to one slice.
+    k_index = np.arange(reference.shape[0]) * spacing + offset
+    rows = (k_index >= 1) & (k_index <= 2)
+    assert rows.any()
+    assert_allclose(
+        planar_k[:, rows],
+        replicated.values.reshape(3, reference.shape[0], -1)[:, rows],
+        atol=1e-12,
+    )
+
+
 def test_composite_order_flattening_and_inverse():
     a, b = np.eye(4), np.eye(4)
     a[:3, 3] = [1, 0, 0]
@@ -116,6 +178,8 @@ def test_invalid_transforms_are_rejected():
         DisplacementField(field.isel(world_component=[2, 1, 0]))
     with pytest.raises(ValueError, match="spatial_units"):
         DisplacementField(field.assign_attrs(spatial_units=None).drop_attrs())
+    with pytest.raises(ValueError, match="at least 4 control points"):
+        BSpline(field)
     with pytest.raises(TypeError, match="transforms"):
         Composite((Affine(np.eye(4)), np.eye(4)))  # ty: ignore[invalid-argument-type] -- deliberate invalid-input coverage.
     with pytest.raises(ValueError, match="at least one"):

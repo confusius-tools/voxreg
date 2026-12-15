@@ -16,7 +16,14 @@ importable directly from `voxreg`.
 
     ---
 
-    Applying fitted transforms to images, recordings, and labelled maps.
+    Applying fitted transforms to images, recordings, and labelled maps, and
+    evaluating them as displacement fields.
+
+- **[:lucide-waypoints: Transforms](transforms.md)**
+
+    ---
+
+    Affine, displacement-field, B-spline and composite world transforms.
 
 - **[:lucide-move-3d: Geometry](geometry.md)**
 

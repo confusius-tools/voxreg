@@ -6,10 +6,17 @@ from voxreg.resampling import resample, sample_displacement
 from voxreg.results import RegistrationUpdate
 from voxreg.stages import Stage
 from voxreg.storage import bounded_threads
-from voxreg.transforms import Affine, Composite, DisplacementField, Transform
+from voxreg.transforms import (
+    Affine,
+    BSpline,
+    Composite,
+    DisplacementField,
+    Transform,
+)
 
 __all__ = [
     "Affine",
+    "BSpline",
     "Composite",
     "DisplacementField",
     "RegistrationUpdate",

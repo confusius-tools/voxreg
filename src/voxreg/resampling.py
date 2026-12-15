@@ -1,5 +1,7 @@
 """Apply exported world-space pulls without fitting or intensity conditioning."""
 
+import itertools
+import math
 from typing import Literal
 
 import numpy as np
@@ -33,6 +35,7 @@ from voxreg.sampling import (
 )
 from voxreg.transforms import (
     Affine,
+    BSpline,
     Composite,
     DisplacementField,
     Transform,
@@ -200,6 +203,65 @@ def _sample_world_field(
     return torch.where(valid, sampled, 0).T
 
 
+def _sample_world_bspline(
+    coefficients: torch.Tensor, world_to_index: torch.Tensor, points: torch.Tensor
+) -> torch.Tensor:
+    """Evaluate a cubic B-spline displacement at world points, as ITK does.
+
+    Parameters
+    ----------
+    coefficients : torch.Tensor
+        Float64 millimetre coefficients shaped (3, K, J, I).
+    world_to_index : torch.Tensor
+        (4, 4) map from query coordinates to control-lattice positions.
+    points : torch.Tensor
+        Float64 z/y/x query points shaped (N, 3), in the frame
+        `world_to_index` expects.
+
+    Returns
+    -------
+    torch.Tensor
+        Displacements shaped (N, 3), zero outside the valid control region.
+    """
+    index = points @ world_to_index[:3, :3].T + world_to_index[:3, 3]
+    sizes = coefficients.shape[1:]
+    if sizes[0] == 1:
+        # A single-slice lattice is a plane, like single-slice fields.
+        index, coefficients, sizes = index[:, 1:], coefficients[:, 0], sizes[1:]
+    limits = torch.tensor(sizes, dtype=torch.float64, device=index.device) - 2
+    # ITK's BSplineTransform evaluates only where every 4-point support is inside.
+    valid = ((index >= 1) & (index <= limits)).all(dim=-1)
+    start = index.floor()
+    t = index - start
+    # Uniform cubic B-spline basis at offsets -1, 0, 1 and 2 from floor(index).
+    weights = (
+        torch.stack(
+            (
+                (1 - t) ** 3,
+                3 * t**3 - 6 * t**2 + 4,
+                -3 * t**3 + 3 * t**2 + 3 * t + 1,
+                t**3,
+            ),
+            dim=-1,
+        )
+        / 6
+    )
+    # Zero-weight neighbours at the upper limit may index past the lattice.
+    nodes = start.long()[..., None] + torch.arange(-1, 3, device=index.device)
+    nodes = torch.minimum(nodes.clamp(min=0), limits.long()[:, None] + 1)
+    flat = coefficients.reshape(3, -1)
+    strides = [math.prod(sizes[axis + 1 :]) for axis in range(len(sizes))]
+    displacement = torch.zeros_like(points)
+    for offsets in itertools.product(range(4), repeat=len(sizes)):
+        weight = torch.ones_like(t[:, 0])
+        position = torch.zeros_like(nodes[:, 0, 0])
+        for axis, offset in enumerate(offsets):
+            weight = weight * weights[:, axis, offset]
+            position = position + nodes[:, axis, offset] * strides[axis]
+        displacement += weight[:, None] * flat[:, position].T
+    return torch.where(valid[:, None], displacement, 0)
+
+
 def _evaluate_displacement(
     transform: Transform,
     reference_to_world: npt.NDArray[np.float64],
@@ -234,7 +296,7 @@ def _evaluate_displacement(
     indices = np.indices(shape, dtype=np.float64).reshape(3, -1).T
     points = torch.tensor(indices @ reference_to_world[:3, :3].T, device=device)
     affines: dict[int, torch.Tensor] = {}
-    fields: dict[int, tuple[xr.DataArray, float, torch.Tensor]] = {}
+    fields: dict[int, tuple[xr.DataArray, float, torch.Tensor, bool]] = {}
     order = list(reversed(members))
     for position, member in enumerate(order):
         if isinstance(member, Affine):
@@ -242,8 +304,9 @@ def _evaluate_displacement(
             matrices[:, :3, 3] += (matrices[:, :3, :3] - np.eye(3)) @ origin
             affines[position] = torch.tensor(matrices, device=device)
             continue
-        assert isinstance(member, DisplacementField)
-        field = member.displacement
+        assert isinstance(member, (DisplacementField, BSpline))
+        bspline = isinstance(member, BSpline)
+        field = member.coefficients if bspline else member.displacement
         lattice = get_field_lattice(field)
         if "time" in lattice.dims:
             lattice = lattice.isel(time=0)
@@ -259,6 +322,7 @@ def _evaluate_displacement(
             ),
             length_scale_to_mm(field.attrs["spatial_units"]),
             torch.tensor(to_voxel, device=device),
+            bspline,
         )
     out = torch.empty((count, 3, len(points)), dtype=torch.float64, device=device)
     for frame in range(count):
@@ -268,12 +332,13 @@ def _evaluate_displacement(
                 matrix = affines[position][frame]
                 current = current @ matrix[:3, :3].T + matrix[:3, 3]
                 continue
-            field, scale, world_to_voxel = fields[position]
+            field, scale, world_to_voxel, bspline = fields[position]
             values = field.isel(time=frame) if "time" in field.dims else field
             tensor = torch.tensor(
                 np.asarray(values.values, dtype=np.float64) * scale, device=device
             )
-            current = current + _sample_world_field(tensor, world_to_voxel, current)
+            sample = _sample_world_bspline if bspline else _sample_world_field
+            current = current + sample(tensor, world_to_voxel, current)
         out[frame] = (current - points).T
     return out.reshape(count, 3, *shape)
 
