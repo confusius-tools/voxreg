@@ -22,7 +22,7 @@ from voxreg.parameterization import (
     check_affine_parameters,
     configure_transform,
 )
-from voxreg.preparation import PreparedRegistration
+from voxreg.preparation import PreparedRegistration, get_learning_rate
 from voxreg.progress import progress_bar
 from voxreg.results import (
     STATUS_LABELS,
@@ -490,7 +490,7 @@ def run_linear(
     fixed_mask = settings.fixed_mask
     initialization = settings.initialization
     interpolation = settings.resample_interpolation
-    learning_rate = settings.learning_rate
+    learning_rate = get_learning_rate(settings, prepared.transform)
     metric = settings.metric
     callback = settings.callback
     callback_interval = settings.callback_interval

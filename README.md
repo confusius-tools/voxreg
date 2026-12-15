@@ -75,7 +75,7 @@ Dataset with `result["diagnostics"].to_dataset()`.
 | `metric` | `"ncc"`, `"local_ncc"` or `"mi"`; see [metrics](#metrics). |
 | `moving_intensity_scaling`, `fixed_intensity_scaling` | Fitting-only `"log1p"`, `"sqrt"` or a positive power. |
 | `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Fitting-only percentile clipping, e.g. `(1, 99)`. |
-| `learning_rate`, `max_iterations` | Step size, roughly in voxels per update (default `0.1`), and per-level update limit (default `100`). |
+| `learning_rate`, `max_iterations` | Step size, roughly in voxels per update (defaults `1.0` for translation and rigid, `0.5` for affine, `0.1` for SyN and B-spline), and per-level update limit (default `100`). |
 | `shrink_factors`, `smoothing_sigmas` | Coarse→fine pyramid; see [stages and pyramids](#stages-and-pyramids). |
 | `cc_radius` | Local NCC window radius in voxels (default `2`, a width-5 window). |
 | `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing of each update and of the accumulated field, in voxels (defaults `1.5`, `0.5`). Larger values give smoother fields. |

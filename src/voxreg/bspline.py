@@ -30,7 +30,7 @@ from voxreg.fields import (
 from voxreg.geometry import VOXEL_DIMS, position_to_world
 from voxreg.masks import MetricMasks
 from voxreg.metrics import Metric, compute_global_ncc
-from voxreg.preparation import PreparedRegistration
+from voxreg.preparation import PreparedRegistration, get_learning_rate
 from voxreg.results import STATUS_LABELS
 from voxreg.sampling import (
     build_world_matrices,
@@ -562,7 +562,7 @@ def run_bspline(prepared: PreparedRegistration) -> xr.DataTree:
                 status,
                 voxel_mm=voxel_mm,
                 max_iterations=budget,
-                learning_rate=settings.learning_rate,
+                learning_rate=get_learning_rate(settings, "bspline"),
                 convergence_window_size=settings.convergence_window_size,
                 convergence_minimum_value=settings.convergence_minimum_value,
                 callback=callback,

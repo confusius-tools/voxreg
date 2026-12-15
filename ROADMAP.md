@@ -7,10 +7,6 @@ then stop for review and a separate commit.
   Mattes MI, SyN export and finished-frame changes have landed since. A Coruscant
   run of the SyN cases and the lazy rigid, SyN and resampling sweeps is in progress. Update the items below
   from it. [Latest results](PERFORMANCE.md#coruscant-fixed-200-run)
-- **Step size for large offsets.** With the default `learning_rate=0.1`, Adam
-  moves about 0.1 voxel per update, so the ConfUSIus pair's 8.5-voxel offset
-  needs about 135 updates and stops short at the 100-update default.
-  [Evidence](VALIDATION.md#real-data-comparisons)
 - **CPU 3D+t SyN memory.** The 100-frame CPU recording peaks at 22 GiB, about
   twice FireANTs. Measure how much comes from resident float64 exports versus
   fitting batches before changing either.

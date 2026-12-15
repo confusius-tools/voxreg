@@ -120,6 +120,12 @@ FireANTs `f8a9cc2`); no code was copied.
 ## Optimization
 
 Each frame has its own parameters, Adam state, convergence window and status.
+Adam moves every parameter by about the learning rate per update until it nears
+the optimum, whatever the gradient size, so the rate is a step length in voxels.
+Defaults are 1.0 for translation and rigid, as ITK's maximum physical step. Affine
+uses 0.5: it moves 12 coefficients at once, and at 1.0 a coarse 3D synthetic level
+flipped orientation within three updates and CUDA batch sizes disagreed by 0.035
+voxels. SyN and B-spline keep 0.1, since larger steps fold their fields.
 The returned transform is the best valid trial, or the seed if none was valid.
 Invalid metrics, insufficient overlap and invalid transforms are explicit
 statuses; two supported samples make a metric computable, not reliable.

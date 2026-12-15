@@ -83,15 +83,17 @@ ConfUSIus example. Squared global NCC on a shared mask:
 | Method | NCC² | Time after rigid (CPU) |
 | --- | ---: | ---: |
 | None | 0.190 | |
-| ConfUSIus rigid / voxreg rigid | 0.794 / 0.823 | |
+| ConfUSIus rigid / voxreg rigid | 0.794 / 0.828 | |
 | ConfUSIus (SimpleITK) B-spline, mesh 10 | 0.884 | 7.4 s |
 | voxreg B-spline, mesh 6 | 0.900 | 0.18 s |
 | voxreg SyN, defaults | 0.907 | 0.64 s |
 
-- **Rigid step size.** The default `learning_rate=0.1` moves about 0.1 voxel per
-  update, so the 8.5-voxel offset needs about 135 updates; at the 100-update
-  default it stops at NCC² 0.54. Rates 0.5–2 converge in 52–72 updates. This
-  explains the earlier under-capture on this pair.
+- **Step size.** Adam moves each parameter by about the rate per update until
+  it nears the optimum. At the former default of 0.1, the 8.5-voxel offset needed
+  about 135 updates and rigid stopped at NCC² 0.54 after 100, which explains the
+  earlier under-capture on this pair. At the current 1.0 it converges in 58
+  updates (NCC² 0.828). A B-spline at 0.25 or more folds (minimum Jacobian near
+  0) and stops early, so nonlinear models keep 0.1.
 - **B-spline.** Seeded with the same rigid matrix, voxreg's field differs from
   SimpleITK's by 0.05 mm on average (about half a pixel), largest at the right
   border. SimpleITK is not deterministic here (32–34 iterations across runs).
@@ -127,8 +129,7 @@ ConfUSIus example. Squared global NCC on a shared mask:
 - Float32 fitting loses precision that double export cannot recover.
 - Mattes MI uses full native ranges; outliers, sparse ROIs and fine bins can
   mislead it. Its convergence and performance are not qualified on real data.
-- The default convergence threshold was calibrated on rigid slices only, and the
-  default step size under-captures large offsets within 100 updates.
+- The default convergence threshold was calibrated on rigid slices only.
 - Pyramids have no qualified preset. Coarse striding can drop trailing samples,
   coarse field boundaries are fixed, and small ROIs can vanish at coarse levels.
 - Masks gate metric samples only; ROI boundary values include neighbouring

@@ -29,7 +29,7 @@ from voxreg.fields import (
 from voxreg.geometry import VOXEL_DIMS
 from voxreg.masks import MetricMasks
 from voxreg.metrics import compute_local_ncc
-from voxreg.preparation import PreparedRegistration
+from voxreg.preparation import PreparedRegistration, get_learning_rate
 from voxreg.results import (
     STATUS_LABELS,
     build_output_template,
@@ -702,7 +702,7 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
     total_sigma = float(settings.syn_total_sigma)
     options = {
         "max_iterations": prepared.budgets[0],
-        "learning_rate": settings.learning_rate,
+        "learning_rate": get_learning_rate(settings, "syn"),
         "convergence_window_size": settings.convergence_window_size,
         "convergence_minimum_value": settings.convergence_minimum_value,
         "update_sigma": update_sigma,

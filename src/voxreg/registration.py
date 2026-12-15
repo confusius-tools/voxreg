@@ -33,6 +33,7 @@ from voxreg.preparation import (
     PreparedRegistration,
     RegistrationSettings,
     choose_batch_size,
+    get_learning_rate,
     prepare_fitting_images,
     resolve_device,
     validate_intensity_scaling,
@@ -116,7 +117,7 @@ def register(
     max_iterations: int | Sequence[int] = 100,
     shrink_factors: Sequence[int] = (1,),
     smoothing_sigmas: Sequence[float] = (0.0,),
-    learning_rate: float = 0.1,
+    learning_rate: float | None = None,
     cc_radius: int = 2,
     syn_update_sigma: float = 1.5,
     syn_total_sigma: float = 0.5,
@@ -319,11 +320,15 @@ def register(
         prepared fitting images before downsampling, with replicated edges.
         Zero disables image smoothing. Schedules must be supplied explicitly;
         no multi-resolution preset or automatic antialiasing is selected.
-    learning_rate : float, default: 0.1
-        Step size in physically scaled parameters. Affine coefficients use
-        minimum spacing divided by the fixed-domain RMS input-axis lever arm.
+    learning_rate : float, optional
+        Step size in physically scaled parameters, so that a step of one moves
+        points by about one voxel. Affine coefficients use minimum spacing
+        divided by the fixed-domain RMS input-axis lever arm. Adam moves each
+        parameter by about this amount per update until it nears the optimum.
         For SyN this bounds each halfway update's maximum voxel-coordinate norm.
         For B-spline it is the Adam step of coefficients in native fixed voxels.
+        If not provided, 1.0 for translation and rigid, 0.5 for affine and 0.1
+        for SyN and B-spline.
     cc_radius : int, default: 2
         Positive local NCC neighborhood radius in active voxel axes, using a
         uniformly weighted rectangular window of width 2 * cc_radius + 1.
@@ -682,7 +687,7 @@ def run_stage(
     max_iterations = settings.max_iterations
     shrink_factors = settings.shrink_factors
     smoothing_sigmas = settings.smoothing_sigmas
-    learning_rate = settings.learning_rate
+    learning_rate = get_learning_rate(settings, transform)
     cc_radius = settings.cc_radius
     syn_update_sigma = settings.syn_update_sigma
     syn_total_sigma = settings.syn_total_sigma

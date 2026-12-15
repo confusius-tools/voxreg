@@ -55,7 +55,7 @@ class RegistrationSettings:
     max_iterations: int | Sequence[int] = 100
     shrink_factors: Sequence[int] = (1,)
     smoothing_sigmas: Sequence[float] = (0.0,)
-    learning_rate: float = 0.1
+    learning_rate: float | None = None
     cc_radius: int = 2
     syn_update_sigma: float = 1.5
     syn_total_sigma: float = 0.5
@@ -428,6 +428,41 @@ def prepare_fitting_images(
     if np.ptp(target) == 0:
         raise ValueError("The fixed image must not be constant.")
     return fit, target
+
+
+DEFAULT_LEARNING_RATES = {
+    "translation": 1.0,
+    "rigid": 1.0,
+    "affine": 0.5,
+    "syn": 0.1,
+    "bspline": 0.1,
+}
+"""Default step length per model, in voxels per update.
+
+Adam moves every parameter by about the rate per update until it nears the
+optimum. Affine moves twelve coefficients at once, and nonlinear updates move
+neighbouring points independently, so large steps fold them; see VALIDATION.md.
+"""
+
+
+def get_learning_rate(settings: RegistrationSettings, transform: str) -> float:
+    """Return the effective learning rate of one model.
+
+    Parameters
+    ----------
+    settings : RegistrationSettings
+        Effective shared and stage-specific options.
+    transform : str
+        Model being fitted.
+
+    Returns
+    -------
+    float
+        The explicit rate, or the model's default if not provided.
+    """
+    if settings.learning_rate is None:
+        return DEFAULT_LEARNING_RATES[transform]
+    return float(settings.learning_rate)
 
 
 def choose_batch_size(

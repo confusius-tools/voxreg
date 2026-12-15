@@ -350,11 +350,13 @@ def test_batches_do_not_recondition_frames(recording_factory, scaling):
     serial = register(data, batch_size=1, **options)
     together = register(data, batch_size=3, **options)
     assert "forward" in serial and "forward" in together
+    # Batch-dependent float32 rounding scales with the unit rigid step size;
+    # reconditioning frames per batch would differ by far more.
     assert_allclose(
         get_transform_array(serial),
         get_transform_array(together),
         rtol=0,
-        atol=1e-7,
+        atol=1e-6,
     )
     assert_allclose(
         serial["diagnostics"].to_dataset().objective,
