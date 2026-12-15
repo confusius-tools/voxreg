@@ -31,16 +31,6 @@ hide:
     GitHub](https://github.com/confusius-tools/voxreg/issues) for questions and feature
     requests.
 
-## :lucide-download: Installation
-
-Requires Python 3.12–3.14.
-
-```bash
-pip install voxreg
-```
-
-CUDA requires a compatible GPU and PyTorch installation.
-
 ## :lucide-zap: Quick Start
 
 ```python
