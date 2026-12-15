@@ -117,7 +117,7 @@ def register(
     shrink_factors: Sequence[int] = (1,),
     smoothing_sigmas: Sequence[float] = (0.0,),
     learning_rate: float = 0.1,
-    syn_cc_radius: int = 2,
+    cc_radius: int = 2,
     syn_update_sigma: float = 1.5,
     syn_total_sigma: float = 0.5,
     bspline_mesh_size: int | Sequence[int] = 10,
@@ -252,11 +252,15 @@ def register(
         overflow raises ValueError rather than producing nonfinite fitting values.
         Both controls are shared across stages and do not modify input data.
     metric : {"ncc", "local_ncc", "mi"}, optional
-        Fitting objective. If not provided, linear models use global squared NCC
-        and SyN uses rectangular local squared NCC. Explicit ncc selects global
-        squared NCC for any model. local_ncc explicitly selects SyN local NCC.
-        mi selects Mattes mutual information for translation, rigid, affine and
-        bspline; B-spline otherwise uses global squared NCC.
+        Fitting objective. If not provided, SyN uses rectangular local squared
+        NCC and the other models global squared NCC. Explicit ncc selects global
+        squared NCC and local_ncc local squared NCC with `cc_radius`, for any
+        model. Local NCC tolerates intensities that vary smoothly across the
+        image, such as depth attenuation, which global NCC can only fit by
+        misaligning, but its capture range is about `cc_radius` voxels per
+        pyramid level: seed it with a global fit or use a pyramid for large
+        offsets. mi selects Mattes mutual information for translation,
+        rigid, affine and bspline.
         MI maps each native fitting image's min/max to [0, 1] after intensity
         preprocessing and before pyramid smoothing. Ranges include intensities
         outside ROIs and stay fixed during fitting. Original intensities and
@@ -320,11 +324,12 @@ def register(
         minimum spacing divided by the fixed-domain RMS input-axis lever arm.
         For SyN this bounds each halfway update's maximum voxel-coordinate norm.
         For B-spline it is the Adam step of coefficients in native fixed voxels.
-    syn_cc_radius : int, default: 2
+    cc_radius : int, default: 2
         Positive local NCC neighborhood radius in active voxel axes, using a
-        uniformly weighted rectangular window of width 2 * syn_cc_radius + 1.
+        uniformly weighted rectangular window of width 2 * cc_radius + 1.
         A radius of one is allowed but can give unstable local statistics.
-        Applies only to SyN; other models require the default value.
+        Applies wherever local NCC is the metric; other stages require the
+        default value.
     syn_update_sigma : float, default: 1.5
         Finite, nonnegative Gaussian standard deviation in voxel units for
         smoothing each SyN gradient before update normalization and composition.
@@ -548,7 +553,7 @@ def register(
         shrink_factors=shrink_factors,
         smoothing_sigmas=smoothing_sigmas,
         learning_rate=learning_rate,
-        syn_cc_radius=syn_cc_radius,
+        cc_radius=cc_radius,
         syn_update_sigma=syn_update_sigma,
         syn_total_sigma=syn_total_sigma,
         bspline_mesh_size=bspline_mesh_size,
@@ -678,7 +683,7 @@ def run_stage(
     shrink_factors = settings.shrink_factors
     smoothing_sigmas = settings.smoothing_sigmas
     learning_rate = settings.learning_rate
-    syn_cc_radius = settings.syn_cc_radius
+    cc_radius = settings.cc_radius
     syn_update_sigma = settings.syn_update_sigma
     syn_total_sigma = settings.syn_total_sigma
     bspline_mesh_size = settings.bspline_mesh_size
@@ -692,16 +697,21 @@ def run_stage(
     validate_metric(metric, mi_bins)
     if metric is None and transform == "syn":
         metric = "local_ncc"
-    if metric == "local_ncc" and transform != "syn":
+    if metric != "local_ncc" and cc_radius != 2:
         raise ValueError(
-            "metric=local_ncc requires transform=syn; its radius is syn_cc_radius."
+            "cc_radius requires local NCC (metric='local_ncc', or SyN's default) when nondefault."
         )
     if metric == "mi" and transform == "syn":
         raise ValueError(
             "metric=mi is not supported for SyN: Mattes MI only differentiates the moving image. "
             "Use ncc or local_ncc for the SyN stage."
         )
-    metric_function = None if metric in (None, "local_ncc") else Metric(metric, mi_bins)
+    # SyN evaluates local NCC itself on its two halfway images.
+    metric_function = (
+        None
+        if metric is None or (metric == "local_ncc" and transform == "syn")
+        else Metric(metric, mi_bins, cc_radius)
+    )
     from voxreg.pyramid import validate_schedule
 
     factors, sigmas, budgets = validate_schedule(
@@ -789,8 +799,8 @@ def run_stage(
         or learning_rate <= 0
     ):
         raise ValueError("learning_rate must be finite and positive.")
-    if type(syn_cc_radius) is not int or syn_cc_radius < 1:
-        raise ValueError("syn_cc_radius must be a positive integer.")
+    if type(cc_radius) is not int or cc_radius < 1:
+        raise ValueError("cc_radius must be a positive integer.")
     for name, value in (
         ("syn_update_sigma", syn_update_sigma),
         ("syn_total_sigma", syn_total_sigma),
@@ -802,11 +812,9 @@ def run_stage(
             or value < 0
         ):
             raise ValueError(f"{name} must be finite and nonnegative (voxel units).")
-    if transform != "syn" and (
-        syn_cc_radius != 2 or syn_update_sigma != 1.5 or syn_total_sigma != 0.5
-    ):
+    if transform != "syn" and (syn_update_sigma != 1.5 or syn_total_sigma != 0.5):
         raise ValueError(
-            'syn_cc_radius, syn_update_sigma and syn_total_sigma require transform="syn" when nondefault.'
+            'syn_update_sigma and syn_total_sigma require transform="syn" when nondefault.'
         )
     from voxreg.bspline import validate_mesh_size
 

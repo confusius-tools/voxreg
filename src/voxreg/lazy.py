@@ -630,7 +630,8 @@ def _diagnostics(
         "Mattes mutual information"
         if settings.metric == "mi"
         else "squared local NCC"
-        if model == "syn" and settings.metric != "ncc"
+        if settings.metric == "local_ncc"
+        or (model == "syn" and settings.metric is None)
         else "squared global NCC"
     )
     for name in schema:
@@ -670,6 +671,8 @@ def _diagnostics(
             objective_units="nats",
             mi_range="native per-image min/max mapped to [0, 1] before pyramid smoothing",
         )
+    if model != "syn" and settings.metric == "local_ncc":
+        data.attrs["cc_radius"] = settings.cc_radius
     if model == "bspline":
         from voxreg.bspline import make_control_lattice, validate_mesh_size
 
@@ -683,7 +686,7 @@ def _diagnostics(
     if model in ("syn", "bspline"):
         if model == "syn":
             data.attrs.update(
-                cc_radius=settings.syn_cc_radius,
+                cc_radius=settings.cc_radius,
                 update_sigma_voxels=settings.syn_update_sigma,
                 total_sigma_voxels=settings.syn_total_sigma,
             )

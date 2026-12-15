@@ -56,7 +56,7 @@ class RegistrationSettings:
     shrink_factors: Sequence[int] = (1,)
     smoothing_sigmas: Sequence[float] = (0.0,)
     learning_rate: float = 0.1
-    syn_cc_radius: int = 2
+    cc_radius: int = 2
     syn_update_sigma: float = 1.5
     syn_total_sigma: float = 0.5
     bspline_mesh_size: int | Sequence[int] = 10

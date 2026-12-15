@@ -96,7 +96,7 @@ singleton extent is the affine voxel cell, not an acquisition point-spread funct
 
 **SyN** optimizes two compositive midpoint-to-image fields using masked squared
 local NCC by default (radius 2), normalized updates and Gaussian regularization
-(default update sigma 1.5, total sigma 0.5 voxels). The public `syn_cc_radius`,
+(default update sigma 1.5, total sigma 0.5 voxels). The public `cc_radius`,
 `syn_update_sigma` and `syn_total_sigma` options control these values. CC windows
 are rectangular; field sigmas are standard deviations in voxel units, with zero
 disabling the corresponding smoothing. Complete pulls compose one halfway map
@@ -118,7 +118,7 @@ pyramid level; an axis with two samples could not deform and is rejected.
 
 **B-spline** follows ITK's `BSplineTransform` registration as ConfUSIus used it
 through SimpleITK: one asymmetric cubic B-spline behind a fixed affine seed,
-optimized for global squared NCC (default) or Mattes MI. The control lattice
+optimized for global squared NCC (default), local NCC or Mattes MI. The control lattice
 spans the fixed image's voxel edges with `bspline_mesh_size` cells per axis and
 `mesh + 3` points, as `BSplineTransformInitializer` builds it without its small
 margin; planes use one control slice. The mesh is the same at every pyramid level,
@@ -236,8 +236,14 @@ mathematically possible, not a reliable registration. Coverage is not confidence
 The metric boundary accepts moving/fixed samples and a shared boolean support
 mask, returning a per-frame differentiable loss and usability flag. Geometry,
 ROI construction, best-state selection, callbacks and stopping remain outside it.
-Defaults retain global NCC for linear models and local NCC for SyN. Explicit
-global NCC also operates on SyN's two halfway images. Mattes MI is linear-only:
+Defaults retain global NCC for linear models and B-spline and local NCC for SyN.
+Local NCC is available to every model with the shared `cc_radius`: global NCC
+fits a smooth intensity gain, such as ultrasound depth attenuation, by
+misaligning, and a B-spline even warps to imitate it. Its capture range is
+about the window radius per pyramid level: on the ConfUSIus example a
+full-resolution local-NCC rigid fit stalls at an 8.5-voxel offset, while a
+4/2/1 pyramid or a global-NCC seed recovers it. Explicit global NCC also
+operates on SyN's two halfway images. Mattes MI is linear-only:
 its fixed-image kernel has no usable derivative for the fixed halfway pull.
 
 MI maps each native fitting image's min/max to [0, 1] after its optional transform.

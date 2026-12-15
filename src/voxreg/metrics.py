@@ -14,6 +14,7 @@ class Metric:
 
     name: str
     bins: int = 32
+    radius: int = 2
 
     def __call__(
         self, moving: torch.Tensor, fixed: torch.Tensor, valid: torch.Tensor
@@ -38,6 +39,10 @@ class Metric:
         """
         if self.name == "ncc":
             return compute_global_ncc(moving, fixed, valid)
+        if self.name == "local_ncc":
+            return compute_local_ncc(
+                moving, fixed.expand_as(moving), valid, self.radius
+            )
         return _mattes_mutual_information(moving, fixed, valid, self.bins)
 
 

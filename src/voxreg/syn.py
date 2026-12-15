@@ -697,7 +697,7 @@ def run_syn(prepared: PreparedRegistration) -> xr.DataTree:
         Original intensities, support, optional composite transforms and diagnostics.
     """
     settings = prepared.settings
-    radius = settings.syn_cc_radius
+    radius = settings.cc_radius
     update_sigma = float(settings.syn_update_sigma)
     total_sigma = float(settings.syn_total_sigma)
     options = {

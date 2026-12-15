@@ -62,8 +62,8 @@ def test_syn_local_correlation_preserves_fit_on_a_bright_background(
 @pytest.mark.parametrize(
     "options",
     [
-        {"syn_cc_radius": 2, "syn_update_sigma": 1.5, "syn_total_sigma": 0.5},
-        {"syn_cc_radius": 1},
+        {"cc_radius": 2, "syn_update_sigma": 1.5, "syn_total_sigma": 0.5},
+        {"cc_radius": 1},
         {"syn_update_sigma": 0.0},
         {"syn_total_sigma": 0.0},
         {"syn_update_sigma": np.float64(0.8), "syn_total_sigma": np.int64(1)},
@@ -81,7 +81,7 @@ def test_public_syn_controls(nonlinear_pair_factory, device, planar, options):
     baseline = register(moving, fixed, **common)
     result = register(moving, fixed, **common, **options)
     for public, diagnostic, default in (
-        ("syn_cc_radius", "cc_radius", 2),
+        ("cc_radius", "cc_radius", 2),
         ("syn_update_sigma", "update_sigma_voxels", 1.5),
         ("syn_total_sigma", "total_sigma_voxels", 0.5),
     ):
@@ -94,7 +94,7 @@ def test_public_syn_controls(nonlinear_pair_factory, device, planar, options):
     assert "forward" in result
     assert "forward" in baseline
     if options == {
-        "syn_cc_radius": 2,
+        "cc_radius": 2,
         "syn_update_sigma": 1.5,
         "syn_total_sigma": 0.5,
     }:
@@ -128,7 +128,7 @@ def test_public_syn_controls(nonlinear_pair_factory, device, planar, options):
 @pytest.mark.parametrize(
     "name, values",
     [
-        ("syn_cc_radius", [0, -1, 1.5, True, None, "2", np.nan, np.inf]),
+        ("cc_radius", [0, -1, 1.5, True, None, "2", np.nan, np.inf]),
         ("syn_update_sigma", [-1, True, None, "1.5", np.nan, np.inf, -np.inf]),
         ("syn_total_sigma", [-1, True, None, "0.5", np.nan, np.inf, -np.inf]),
     ],
@@ -144,7 +144,7 @@ def test_public_syn_controls_validate(linear_pair_factory, name, values):
 @pytest.mark.parametrize(
     "options",
     [
-        {"syn_cc_radius": 3},
+        {"cc_radius": 3},
         {"syn_update_sigma": 0},
         {"syn_total_sigma": 0},
     ],
@@ -153,7 +153,8 @@ def test_public_syn_controls_reject_linear_models(
     linear_pair_factory, transform, options
 ):
     fixed, moving, _ = linear_pair_factory(True, "rigid")
-    with pytest.raises(ValueError, match='require transform="syn"'):
+    # The radius is shared but needs local NCC, which linear models do not use by default.
+    with pytest.raises(ValueError, match='require transform="syn"|requires local NCC'):
         register(moving, fixed, transform=transform, **options)
 
 

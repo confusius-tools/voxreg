@@ -642,10 +642,16 @@ def run_bspline(prepared: PreparedRegistration) -> xr.DataTree:
         ),
         attrs={
             "metric": (
-                "negative squared global NCC"
-                if prepared.metric_function is None
-                or prepared.metric_function.name == "ncc"
-                else "negative Mattes mutual information"
+                "negative Mattes mutual information"
+                if settings.metric == "mi"
+                else "negative squared local NCC"
+                if settings.metric == "local_ncc"
+                else "negative squared global NCC"
+            ),
+            **(
+                {"cc_radius": settings.cc_radius}
+                if settings.metric == "local_ncc"
+                else {}
             ),
             "mesh_size": list(validate_mesh_size(settings.bspline_mesh_size)),
             "control_spacing_mm": np.linalg.norm(

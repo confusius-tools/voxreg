@@ -105,13 +105,13 @@ result = voxreg.register(
 | `fixed_mask`, `moving_mask` | Optional boolean ROI VoxelData in their own physical grids. Fixed mask is spatial-only; moving mask can be shared or per-frame with matching time labels. Masks restrict fitting at every stage and level. |
 | `moving_intensity_scaling`, `fixed_intensity_scaling` | Independent fitting-only transforms: `None` (default), `"log1p"`, `"sqrt"` or a positive finite power exponent. Fixed scaling applies only to an explicit fixed image. |
 | `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Optional lower/upper percentile pairs on the 0–100 scale, e.g. `(1, 99)`. Disabled by default; clip each image independently before intensity transforms. |
-| `metric` | Default `None` retains global squared NCC for linear models and local squared NCC for SyN. `"ncc"` selects global NCC, `"local_ncc"` selects SyN local NCC, and `"mi"` selects Mattes mutual information for linear models and B-spline, which otherwise uses global NCC. |
+| `metric` | Default `None` uses local squared NCC for SyN and global squared NCC for the other models. `"ncc"` selects global NCC and `"local_ncc"` local NCC for any model; local NCC tolerates smooth intensity variation such as depth attenuation but only captures offsets of about `cc_radius` voxels per pyramid level. `"mi"` selects Mattes mutual information for linear models and B-spline. |
 | `mi_bins` | Mattes MI histogram bins, including padding (default `32`, range `5`–`256`). |
 | `resample_interpolation` | Final resampling of original intensities: `"linear"` (default), `"nearest"` or cubic `"bspline"`. Fitting always uses linear interpolation. |
 | `batch_size` | Eager fitting batch limit, chosen automatically inside workers for lazy calls. Lazy task sizes follow temporal source chunks independently; an explicit limit can be smaller than a chunk. |
 | `max_iterations` | Per-frame update limit at each level: an integer (default `100`) or one integer per level. Inspect diagnostics rather than assuming convergence. |
 | `shrink_factors`, `smoothing_sigmas` | Explicit coarse→fine downsampling factors and Gaussian image smoothing standard deviations in mm. Defaults `(1,)` and `(0.0,)` retain native-resolution fitting. |
-| `syn_cc_radius` | SyN local NCC radius in voxels; default `2` gives a rectangular window of width `5`. |
+| `cc_radius` | Local NCC radius in voxels, for any stage that uses local NCC; default `2` gives a rectangular window of width `5`. |
 | `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing standard deviations in voxels, before update composition and on the accumulated field respectively; defaults `1.5` and `0.5`. Zero disables the corresponding smoothing but still fixes the field boundary at zero, unlike ITK, which skips both. |
 | `bspline_mesh_size` | B-spline mesh cells along k, j and i, or one count for all axes, as ITK's `transformDomainMeshSize`; default `10`. The lattice has `mesh + 3` control points per axis; planes ignore the k count. |
 | `device`, `progress` | Device defaults to `"auto"` (CUDA when available, otherwise CPU); explicit `"cpu"`/`"cuda"` are supported. Progress defaults to `"auto"`, or use `False` to silence it. |
@@ -122,7 +122,8 @@ Inputs are not modified; outputs retain the moving dtype and time labels. Use
 
 The `syn_` options apply only to `transform="syn"`; nondefault values with linear
 models raise an error. In a pipeline containing SyN, shared `syn_` options apply
-only to its SyN stage. Smoothing values are standard deviations, not ANTs field
+only to its SyN stage. A shared `cc_radius` applies only to stages that use local
+NCC. Smoothing values are standard deviations, not ANTs field
 variances. Local CC uses a uniformly weighted rectangular window.
 
 With `return_transforms=True`, `result.vr.forward` is the physical pull from

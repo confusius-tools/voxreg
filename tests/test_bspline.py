@@ -162,8 +162,8 @@ def test_bspline_options_are_validated(nonlinear_pair_factory):
             register(moving, fixed, transform="bspline", bspline_mesh_size=mesh)  # ty: ignore[invalid-argument-type] -- deliberate invalid-input coverage.
     with pytest.raises(ValueError, match='requires transform="bspline"'):
         register(moving, fixed, transform="rigid", bspline_mesh_size=4)
-    with pytest.raises(ValueError, match="local_ncc requires transform=syn"):
-        register(moving, fixed, transform="bspline", metric="local_ncc")
+    with pytest.raises(ValueError, match="requires local NCC"):
+        register(moving, fixed, transform="bspline", cc_radius=3)
     with pytest.raises(ValueError, match="must be last"):
         register(moving, fixed, transform=["syn", "bspline"])
     with pytest.raises(ValueError, match="bspline_ options"):

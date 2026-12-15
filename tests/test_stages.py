@@ -320,7 +320,7 @@ def test_motion_stages_isolate_failures_and_preserve_reference(
         ("rigid", 42),
         (Stage("affine", max_iterations=0),),
         ("rigid", Stage("syn", smoothing_sigmas=(np.nan,))),
-        (Stage("rigid", syn_cc_radius=3),),
+        (Stage("rigid", cc_radius=3),),
     ],
 )
 def test_invalid_pipeline_rejected_before_fitting(
@@ -355,7 +355,7 @@ def test_shared_syn_settings_only_apply_to_syn(linear_pair_factory):
         fixed,
         transform=("rigid", Stage("syn", syn_total_sigma=0)),
         max_iterations=2,
-        syn_cc_radius=3,
+        cc_radius=3,
         syn_update_sigma=0.8,
         return_transforms=False,
         progress=False,

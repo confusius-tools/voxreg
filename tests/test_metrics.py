@@ -337,7 +337,7 @@ def test_mi_stages_motion_failure_isolation_and_overrides(
     "options",
     [
         {"metric": "mattes"},
-        {"metric": "local_ncc"},
+        {"cc_radius": 3},
         {"mi_bins": 4},
         {"mi_bins": 257},
         {"mi_bins": True},

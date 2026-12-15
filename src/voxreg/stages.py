@@ -46,8 +46,8 @@ class Stage:
         Override the shared objective. Unset inherits the shared metric setting.
     mi_bins : int, optional
         Number of Mattes MI histogram bins, from 5 through 256.
-    syn_cc_radius : int, optional
-        SyN rectangular CC window radius in current-level voxels.
+    cc_radius : int, optional
+        Local NCC rectangular window radius in current-level voxels.
     syn_update_sigma : float, optional
         SyN update smoothing standard deviation in current-level voxels.
     syn_total_sigma : float, optional
@@ -66,7 +66,7 @@ class Stage:
     convergence_minimum_value: float | None = None
     metric: Literal["ncc", "local_ncc", "mi"] | None = None
     mi_bins: int | None = None
-    syn_cc_radius: int | None = None
+    cc_radius: int | None = None
     syn_update_sigma: float | None = None
     syn_total_sigma: float | None = None
     bspline_mesh_size: int | Sequence[int] | None = None
@@ -166,9 +166,7 @@ def resolve_stages(
         previous = rank
         options = shared
         if stage.transform != "syn" and has_syn:
-            options = replace(
-                options, syn_cc_radius=2, syn_update_sigma=1.5, syn_total_sigma=0.5
-            )
+            options = replace(options, syn_update_sigma=1.5, syn_total_sigma=0.5)
         overrides = stage._overrides()
         if stage.transform != "syn" and any(
             name.startswith("syn_") for name in overrides
@@ -180,6 +178,11 @@ def resolve_stages(
             if has_bspline:
                 # Shared mesh settings apply only to the B-spline stage.
                 options = replace(options, bspline_mesh_size=10)
+        metric = overrides.get("metric", options.metric)
+        local = metric == "local_ncc" or (metric is None and stage.transform == "syn")
+        if not local and "cc_radius" not in overrides:
+            # A shared radius applies only to stages that use local NCC.
+            options = replace(options, cc_radius=2)
         options = replace(options, **overrides)
         # Validate every effective stage configuration before fitting the first one.
         run_stage(moving, fixed, stage.transform, options, validate_only=True)

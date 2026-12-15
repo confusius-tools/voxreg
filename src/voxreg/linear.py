@@ -788,8 +788,12 @@ def run_linear(
     diagnostics.attrs["metric"] = (
         "negative Mattes mutual information"
         if metric == "mi"
+        else "negative squared local NCC"
+        if metric == "local_ncc"
         else "negative squared global NCC"
     )
+    if metric == "local_ncc":
+        diagnostics.attrs["cc_radius"] = settings.cc_radius
     if metric == "mi":
         diagnostics.attrs.update(
             mi_bins=mi_bins,
