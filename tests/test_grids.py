@@ -7,6 +7,7 @@ import pytest
 import torch
 import xarray as xr
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata, validate_voxeldata
@@ -283,7 +284,7 @@ def test_single_pair_output_uses_fixed_grid_and_original_dtype(
     assert (
         r["images"].to_dataset()["registered"].xindexes["z"].equals(fixed.xindexes["z"])
     )
-    assert r["forward"].to_dataset()["transform"].shape == (4, 4)
+    assert get_transform_array(r).shape == (4, 4)
     assert r["diagnostics"].to_dataset().status.dims == ()
     validate_voxeldata(r["images"].to_dataset()["registered"])
     validate_voxeldata(r["images"].to_dataset()["valid"])
@@ -294,9 +295,7 @@ def test_single_pair_output_uses_fixed_grid_and_original_dtype(
         r["images"].to_dataset()["registered"].attrs["units"] == "power"
         and r["images"].to_dataset()["registered"].attrs["subject"] == "moving"
     )
-    coords, valid = reference_coordinates(
-        moving, fixed, r["forward"].to_dataset()["transform"].values
-    )
+    coords, valid = reference_coordinates(moving, fixed, get_transform_array(r).values)
     expected = map_coordinates(
         moving.values.astype(float), coords, order=1, mode="nearest", prefilter=False
     )
@@ -361,7 +360,7 @@ def test_3d_known_motion_recovery_on_independent_grids(device):
     points = position_to_world(fixed) @ np.concatenate(
         (indices, np.ones((1, *fixed.shape))), axis=0
     ).reshape(4, -1)
-    error = ((r["forward"].to_dataset()["transform"].values - truth) @ points)[:3]
+    error = ((get_transform_array(r).values - truth) @ points)[:3]
     ell = np.linalg.norm(position_to_world(fixed)[:3, :3], axis=0).min()
     rms = np.sqrt(np.mean(np.sum(error**2, axis=0))) / ell
     assert rms < 0.25, (rms, r["diagnostics"].to_dataset())
@@ -398,8 +397,8 @@ def test_3d_batch_and_cpu_cuda_independence(linear_pair_factory, model):
     )
     assert "forward" in alone
     np.testing.assert_allclose(
-        together["forward"].to_dataset()["transform"],
-        alone["forward"].to_dataset()["transform"],
+        get_transform_array(together),
+        get_transform_array(alone),
         atol=1e-8,
         rtol=0,
     )
@@ -422,7 +421,7 @@ def test_3d_batch_and_cpu_cuda_independence(linear_pair_factory, model):
     ell = np.linalg.norm(position_to_world(fixed)[:3, :3], axis=0).min()
     truth_error = np.einsum(
         "tij,jp->tip",
-        together["forward"].to_dataset()["transform"].values - truth,
+        get_transform_array(together).values - truth,
         points,
     )[:, :3]
     assert np.sqrt(np.mean(np.sum(truth_error**2, axis=1))) / ell < 0.25
@@ -435,8 +434,7 @@ def test_3d_batch_and_cpu_cuda_independence(linear_pair_factory, model):
         ).reshape(4, -1)
         error = np.einsum(
             "tij,jp->tip",
-            cuda["forward"].to_dataset()["transform"].values
-            - together["forward"].to_dataset()["transform"].values,
+            get_transform_array(cuda).values - get_transform_array(together).values,
             points,
         )[:, :3]
         ell = np.linalg.norm(position_to_world(fixed)[:3, :3], axis=0).min()
@@ -468,7 +466,7 @@ def test_3d_reference_and_float64_detail_along_k_are_preserved(model):
     assert "forward" in r
     assert r["images"].to_dataset()["registered"].dtype == np.float64
     np.testing.assert_array_equal(r["images"].to_dataset()["registered"][0], data[0])
-    np.testing.assert_array_equal(r["forward"].to_dataset()["transform"][0], np.eye(4))
+    np.testing.assert_array_equal(get_transform_array(r)[0], np.eye(4))
     assert r["diagnostics"].to_dataset().status.values[0] == "reference"
     assert r["diagnostics"].to_dataset().objective.values[1] < -0.99999
     assert r["diagnostics"].to_dataset().status.values[1] != "invalid_metric"
@@ -517,7 +515,7 @@ def test_no_overlap_retains_identity_and_uses_original_minimum():
     assert r["diagnostics"].to_dataset().n_iterations == 0
     assert np.isnan(r["diagnostics"].to_dataset().objective)
     assert not r["images"].to_dataset()["valid"].any()
-    np.testing.assert_array_equal(r["forward"].to_dataset()["transform"], np.eye(4))
+    np.testing.assert_array_equal(get_transform_array(r), np.eye(4))
     np.testing.assert_array_equal(
         r["images"].to_dataset()["registered"],
         np.full(fixed.shape, moving.values.min()),

@@ -4,8 +4,9 @@ import numpy as np
 import pytest
 import xarray as xr
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
-from voxreg import linear, register, syn
+from voxreg import Affine, Composite, linear, register, syn
 
 
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine", "syn"])
@@ -29,32 +30,26 @@ def test_optional_transforms(
     }
     target = None if recording else fixed
     exported = register(moving, target, return_transforms=True, **options)
-    assert "forward" in exported
-    assert exported["forward"].to_dataset()["transform"].name == "transform"
-    assert "inverse" in exported
+    expected_type = Composite if model == "syn" else Affine
+    assert isinstance(exported.vr.forward, expected_type)
+    assert isinstance(exported.vr.inverse, expected_type)
     if model != "syn":
         np.testing.assert_allclose(
-            exported["inverse"].to_dataset()["transform"].values
-            @ exported["forward"].to_dataset()["transform"].values,
-            np.broadcast_to(
-                np.eye(4), exported["forward"].to_dataset()["transform"].shape
-            ),
+            get_transform_array(exported, "inverse").values
+            @ get_transform_array(exported).values,
+            np.broadcast_to(np.eye(4), get_transform_array(exported).shape),
             atol=1e-12,
         )
-        assert exported["inverse"].to_dataset()["transform"].attrs["convention"] == (
-            "moving-world-to-fixed-world pull"
-        )
+    assert exported["inverse"].attrs["convention"] == (
+        "moving-world-to-fixed-world pull"
+    )
 
     def unexpected(*args, **kwargs):
         raise AssertionError(
             "Transform export must not run when transforms are disabled"
         )
 
-    for name in (
-        "_build_world_field",
-        "_build_inverse_world_field",
-        "_build_labeled_field",
-    ):
+    for name in ("label_displacement", "label_matrices"):
         monkeypatch.setattr(syn, name, unexpected)
     if model != "syn":
         monkeypatch.setattr(linear, "build_world_matrices", unexpected)

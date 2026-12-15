@@ -7,6 +7,7 @@ import pytest
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import register, resample
 
@@ -103,7 +104,7 @@ def test_registration_uses_source_chunks_and_worker_batch_policy(
     assert choices == batches == tasks == []
     image, matrices, diagnostics = dask.compute(
         lazy["images"].to_dataset()["registered"],
-        lazy["forward"].to_dataset()["transform"],
+        get_transform_array(lazy),
         lazy["diagnostics"].to_dataset(),
         scheduler="synchronous",
     )
@@ -115,9 +116,7 @@ def test_registration_uses_source_chunks_and_worker_batch_policy(
         diagnostics.execution_batch_size, [1] * 5 if override else [2, 2, 2, 2, 1]
     )
     assert_array_equal(diagnostics.execution_batch_start, [0, 0, 2, 2, 2])
-    assert_allclose(
-        matrices, expected["forward"].to_dataset()["transform"], rtol=0, atol=1e-7
-    )
+    assert_allclose(matrices, get_transform_array(expected), rtol=0, atol=1e-7)
     assert_allclose(
         image, expected["images"].to_dataset()["registered"], rtol=0, atol=1e-6
     )

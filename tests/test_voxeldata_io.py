@@ -8,6 +8,7 @@ import voxeldata as vd
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array, list_transform_variables
 
 from voxreg import position_to_world, register, resample
 
@@ -76,10 +77,9 @@ def test_registration_tree_roundtrip(
         for key in (
             "images/registered",
             "images/valid",
-            "forward/transform",
-            "inverse/transform",
+            *list_transform_variables(expected),
         ):
-            group, variable = key.split("/")
+            group, variable = key.rsplit("/", 1)
             restored = stored[group].to_dataset()[variable]
             reference = expected[group].to_dataset()[variable]
             assert restored.dims == reference.dims
@@ -96,11 +96,11 @@ def test_registration_tree_roundtrip(
                         if "world_component" in actual.dims
                         else actual
                     ),
-                    position_to_world(fixed if key != "inverse/transform" else data),
+                    position_to_world(fixed),
                 )
                 assert_array_equal(actual.vd.transforms["lab"], np.eye(4))
         sampled, valid = resample(
-            abs(iq), fixed, stored["forward"].to_dataset()["transform"], device="cpu"
+            abs(iq), fixed, get_transform_array(stored), device="cpu"
         )
         sampled, valid = dask.compute(sampled, valid, scheduler="synchronous")
         assert_allclose(
@@ -113,12 +113,9 @@ def test_registration_tree_roundtrip(
             for name in ("objective", "n_iterations", "status"):
                 assert_array_equal(stored[node][name].compute(), expected[node][name])
         if model != "rigid":
+            assert get_transform_array(stored).sizes["j"] == fixed.sizes["j"]
             assert (
-                stored["forward"].to_dataset()["transform"].sizes["j"]
-                == fixed.sizes["j"]
-            )
-            assert (
-                stored["inverse"].to_dataset()["transform"].sizes["j"]
+                get_transform_array(stored, "inverse", data).sizes["j"]
                 == data.sizes["j"]
             )
 
@@ -176,15 +173,14 @@ def test_outputs_do_not_inherit_input_storage_encoding(
         for key in (
             "images/registered",
             "images/valid",
-            "forward/transform",
-            "inverse/transform",
+            *list_transform_variables(expected),
         ):
-            group, variable = key.split("/")
+            group, variable = key.rsplit("/", 1)
             reference = expected[group].to_dataset()[variable]
             restored = stored[group].to_dataset()[variable]
             assert restored.dtype == reference.dtype, key
             assert_array_equal(restored, reference)
-        assert np.abs(stored["forward"].to_dataset()["transform"]).max() > 0
+        assert np.abs(get_transform_array(stored)).max() > 0
     with vd.load_array(tmp_path / "sampled.zarr", chunks=None) as restored:
         assert restored.dtype == np.float32
         assert_array_equal(restored, sampled)

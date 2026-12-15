@@ -20,7 +20,13 @@ then stop for review and a separate commit.
   native grids, set quality limits for each workflow, then measure how intensity
   preprocessing, mutual information and coarse-to-fine fitting affect accuracy and
   runtime. [Real-data evidence and limits](VALIDATION.md#real-data-comparisons-historical)
-- **B-spline registration.** Add a free-form B-spline stage producing the
-  voxeldata `BSpline` transform type, so ConfUSIus can drop SimpleITK. SimpleITK
-  remains a dev-only reference for transform evaluation tests. Depends on the
-  voxeldata transform types; see the transform types design doc.
+- **B-spline registration.** Add a free-form B-spline stage and a `BSpline`
+  transform type next to `Affine`, `DisplacementField` and `Composite`, so
+  ConfUSIus can drop SimpleITK. SimpleITK remains a dev-only reference for
+  transform evaluation tests.
+- **Nonlinear initial transforms.** `initial_transform` accepts affines and
+  all-affine composites, folded into the sampling geometry, as in FireANTs. ITK
+  and ANTs also hold a nonlinear transform fixed in front of the fit. Supporting
+  that means evaluating it, with its chain-rule gradient, at the trial points of
+  every iteration in each sampler and lazy path. Worth it once chained nonlinear
+  refinement (for example SyN, then B-spline) has a real workflow.

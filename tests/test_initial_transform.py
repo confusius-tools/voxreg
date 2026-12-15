@@ -9,6 +9,7 @@ import pytest
 import torch
 import xarray as xr
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array, list_transform_variables
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
@@ -116,7 +117,7 @@ def test_initial_pose_enables_large_displacement_and_is_refined(device):
     ell = np.linalg.norm(position_to_world(fixed)[:3, :3], axis=0).min()
     before = np.linalg.norm(((seed - truth) @ points)[:3], axis=0)
     after = np.linalg.norm(
-        ((result["forward"].to_dataset()["transform"].values - truth) @ points)[:3],
+        ((get_transform_array(result).values - truth) @ points)[:3],
         axis=0,
     )
     assert np.sqrt(np.mean(after**2)) < 0.25 * ell
@@ -141,7 +142,7 @@ def test_initial_pose_enables_large_displacement_and_is_refined(device):
     )
     np.testing.assert_allclose(
         build_world_matrices(p, make_grid(fixed, moving))[0],
-        result["forward"].to_dataset()["transform"],
+        get_transform_array(result),
         atol=1e-13,
     )
 
@@ -168,9 +169,7 @@ def test_failed_fit_retains_initial_not_identity(device, failure):
         "invalid_metric" if failure == "constant" else "insufficient_overlap"
     )
     assert r["diagnostics"].to_dataset().n_iterations == 0
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], seed, atol=2e-14, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(r), seed, atol=2e-14, rtol=0)
     if failure == "overlap":
         assert not r["images"].to_dataset()["valid"].any()
 
@@ -192,8 +191,8 @@ def test_slice_per_frame_initialization_and_reference(
     serial = register(data, return_transforms=True, batch_size=1, **options)
     assert "forward" in serial
     np.testing.assert_allclose(
-        combined["forward"].to_dataset()["transform"],
-        serial["forward"].to_dataset()["transform"],
+        get_transform_array(combined),
+        get_transform_array(serial),
         atol=1e-9,
         rtol=0,
     )
@@ -201,15 +200,13 @@ def test_slice_per_frame_initialization_and_reference(
         combined["diagnostics"].to_dataset().n_iterations,
         serial["diagnostics"].to_dataset().n_iterations,
     )
-    np.testing.assert_array_equal(
-        combined["forward"].to_dataset()["transform"][0], np.eye(4)
-    )
+    np.testing.assert_array_equal(get_transform_array(combined)[0], np.eye(4))
     np.testing.assert_array_equal(
         combined["images"].to_dataset()["registered"][0], data[0]
     )
     assert combined["diagnostics"].to_dataset().status[0] == "reference"
     np.testing.assert_array_equal(seed, truth)
-    labeled = combined["forward"].to_dataset()["transform"].copy(data=truth)
+    labeled = get_transform_array(combined).copy(data=truth)
     again = register(
         data,
         return_transforms=True,
@@ -219,8 +216,8 @@ def test_slice_per_frame_initialization_and_reference(
         progress=False,
     )
     np.testing.assert_array_equal(
-        again["forward"].to_dataset()["transform"],
-        combined["forward"].to_dataset()["transform"],
+        get_transform_array(again),
+        get_transform_array(combined),
     )
 
 
@@ -238,7 +235,7 @@ def test_identity_seed_preserves_default_bitwise(recording_factory, device):
     for name in [
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ]:
         xr.testing.assert_equal(default[name], seeded[name])
@@ -297,7 +294,7 @@ def test_reference_and_labeled_seed_validation(recording_factory):
         )
     result = register(data, return_transforms=True, max_iterations=1, progress=False)
     assert "forward" in result
-    labeled = result["forward"].to_dataset()["transform"].copy(data=truth)
+    labeled = get_transform_array(result).copy(data=truth)
     for wrong in [
         labeled.isel(time=slice(None, None, -1)),
         labeled.isel(world_in=slice(None, None, -1)),
@@ -390,8 +387,7 @@ def test_3d_seed_batch_and_device_independence():
         assert "forward" in other
         error = np.einsum(
             "bij,jp->bip",
-            other["forward"].to_dataset()["transform"].values
-            - together["forward"].to_dataset()["transform"].values,
+            get_transform_array(other).values - get_transform_array(together).values,
             points,
         )[:, :3]
         assert np.linalg.norm(error, axis=1).max() < 0.01 * ell
@@ -416,8 +412,8 @@ def test_3d_seed_batch_and_device_independence():
         **options,
     )
     np.testing.assert_array_equal(
-        shared["forward"].to_dataset()["transform"],
-        explicit["forward"].to_dataset()["transform"],
+        get_transform_array(shared),
+        get_transform_array(explicit),
     )
 
 
@@ -432,11 +428,9 @@ def test_unlabeled_dataarray_seeds_follow_position(recording_factory):
         progress=False,
     )
     assert "forward" in r
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], truth, atol=1e-12
-    )
+    np.testing.assert_allclose(get_transform_array(r), truth, atol=1e-12)
     # Selecting one time leaves scalar provenance, not a per-frame index.
-    shared = r["forward"].to_dataset()["transform"].isel(time=1)
+    shared = get_transform_array(r).isel(time=1)
     fixed = data.isel(time=0, drop=True)
     options: RegistrationOptions = {
         "max_iterations": 1,
@@ -449,8 +443,8 @@ def test_unlabeled_dataarray_seeds_follow_position(recording_factory):
         data, fixed, return_transforms=True, initial_transform=shared.values, **options
     )
     np.testing.assert_array_equal(
-        labeled["forward"].to_dataset()["transform"],
-        positional["forward"].to_dataset()["transform"],
+        get_transform_array(labeled),
+        get_transform_array(positional),
     )
 
 
@@ -522,7 +516,7 @@ def test_itk_initial_transform_inplaceoff_oracle():
         ]
     ).T
     np.testing.assert_allclose(
-        (result["forward"].to_dataset()["transform"].values @ points)[:3],
+        (get_transform_array(result).values @ points)[:3],
         expected,
         atol=3e-13,
         rtol=0,
@@ -564,7 +558,7 @@ def test_initialization_matrix_alias_matches_initial_transform(representation):
     for name in [
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ]:
         xr.testing.assert_equal(actual[name], expected[name])
@@ -627,8 +621,7 @@ def test_opposite_slice_seeds_match_individual_fits(model, batch_size, device):
         )
         for index, i in enumerate(order):
             for path in (
-                "forward/transform",
-                "inverse/transform",
+                *list_transform_variables(result),
                 "images/registered",
                 "images/valid",
                 "diagnostics/objective",
@@ -663,7 +656,7 @@ def test_implicit_slice_reference_requires_identity_with_opposite_seeds():
         device="cpu",
         progress=False,
     )
-    np.testing.assert_allclose(result["forward/transform"], poses, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(get_transform_array(result), poses, atol=1e-12, rtol=0)
     np.testing.assert_allclose(
         result["images/registered"], np.stack([texture, texture]), atol=1e-12, rtol=0
     )

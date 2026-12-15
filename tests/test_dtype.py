@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 from numpy.testing import assert_allclose, assert_array_equal
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 
 from voxreg import linear, position_to_world, register
@@ -121,7 +122,7 @@ def test_dtype_preserving_fit_recovers_known_motion(recording_factory, dtype):
     points = affine @ np.stack((np.zeros_like(j), j, i, np.ones_like(j))).reshape(4, -1)
     delta = np.einsum(
         "bij,jp->bip",
-        result["forward"].to_dataset()["transform"].values - truth,
+        get_transform_array(result).values - truth,
         points,
     )[:, :3]
     spacing = np.linalg.norm(affine[:3, [1, 2]], axis=0).min()
@@ -156,8 +157,8 @@ def test_nearest_changes_only_output_not_fitting(recording_factory):
         max_iterations=25,
     )
     assert_array_equal(
-        linear["forward"].to_dataset()["transform"],
-        nearest["forward"].to_dataset()["transform"],
+        get_transform_array(linear),
+        get_transform_array(nearest),
     )
     assert_array_equal(
         linear["diagnostics"].to_dataset().objective,

@@ -7,13 +7,14 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference, to_sitk_image
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from voxeldata import create_voxeldata
 
 from voxreg import position_to_world, register, resample
 from voxreg.masks import MetricMasks, _MaskSampler, get_mask_source
 from voxreg.metrics import compute_local_ncc
+from voxreg.parameterization import configure_transform
 from voxreg.sampling import make_grid, recover_initial_parameters
-from voxreg.transforms import configure_transform
 
 
 def _roi(data):
@@ -83,8 +84,8 @@ def test_full_masks_preserve_native_fit(linear_pair_factory, device, planar, mod
         baseline["images"].to_dataset()["registered"],
     )
     xr.testing.assert_identical(
-        masked["forward"].to_dataset()["transform"],
-        baseline["forward"].to_dataset()["transform"],
+        get_transform_array(masked),
+        get_transform_array(baseline),
     )
     xr.testing.assert_identical(
         masked["images"].to_dataset()["valid"], baseline["images"].to_dataset()["valid"]
@@ -112,9 +113,7 @@ def test_roi_fitting_keeps_output_support_distinct(linear_pair_factory, model, p
         progress=False,
     )
     assert "forward" in result
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"]
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         result["images"].to_dataset()["registered"], sampled, rtol=0, atol=2e-6
     )
@@ -144,9 +143,7 @@ def test_empty_roi_fails_explicitly_without_changing_seed(linear_pair_factory, m
     assert result["diagnostics"].to_dataset().roi_valid_fraction == 0
     if model == "rigid":
         assert "forward" in result
-        assert_allclose(
-            result["forward"].to_dataset()["transform"], seed, rtol=0, atol=1e-12
-        )
+        assert_allclose(get_transform_array(result), seed, rtol=0, atol=1e-12)
     assert result["images"].to_dataset()["valid"].any()
 
 
@@ -206,19 +203,19 @@ def test_per_frame_masks_isolate_staged_motion_failures(linear_pair_factory, ter
     first, second = results
     assert "forward" in first and "forward" in second
     assert_array_equal(
-        first["forward"].to_dataset()["transform"].isel(time=0),
-        second["forward"].to_dataset()["transform"].isel(time=0),
+        get_transform_array(first).isel(time=0),
+        get_transform_array(second).isel(time=0),
     )
     assert_allclose(
-        first["forward"].to_dataset()["transform"].isel(time=2),
-        second["forward"].to_dataset()["transform"].isel(time=2),
+        get_transform_array(first).isel(time=2),
+        get_transform_array(second).isel(time=2),
         rtol=0,
         atol=1e-12,
     )
     assert (
         max_pull_difference(
-            first["forward"].to_dataset()["transform"],
-            second["forward"].to_dataset()["transform"],
+            get_transform_array(first),
+            get_transform_array(second),
             fixed,
         )
         < 0.01
@@ -252,7 +249,7 @@ def test_masked_global_ncc_agrees_with_itk(linear_pair_factory, planar):
         progress=False,
     )
     assert "forward" in result
-    matrix = result["forward"].to_dataset()["transform"].values
+    matrix = get_transform_array(result).values
     evaluator = sitk.ImageRegistrationMethod()
     evaluator.SetMetricAsCorrelation()
     evaluator.SetMetricUseFixedImageGradientFilter(False)
@@ -292,9 +289,7 @@ def test_masks_support_native_mixed_domains(slice_volume_pair_factory, moving_sl
     )
     assert "forward" in result
     assert np.isfinite(result["diagnostics"].to_dataset().objective)
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"]
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         sampled, result["images"].to_dataset()["registered"], rtol=0, atol=2e-6
     )

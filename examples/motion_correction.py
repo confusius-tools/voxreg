@@ -227,7 +227,7 @@ def plot_results(
         "Before": raw,
         "voxreg": result["images"].to_dataset()["registered"].values[:, 0],
     }
-    mappings = {"voxreg": result["forward"].to_dataset()["transform"].values}
+    mappings = {"voxreg": result.vr.forward.matrix.values}
     if reference is not None:
         movies["ITK"] = reference["registered"][:, 0]
         mappings["ITK"] = reference["transforms"]
@@ -325,9 +325,7 @@ def plot_results(
         difference = (
             result["images"].to_dataset()["registered"].values[:, 0] - movies["ITK"]
         )
-        delta = (
-            result["forward"].to_dataset()["transform"].values - reference["transforms"]
-        )
+        delta = result.vr.forward.matrix.values - reference["transforms"]
         mapping_difference = (
             np.einsum("tij,jp->tip", delta[:, :3, :3], points) + delta[:, :3, 3, None]
         )
@@ -444,7 +442,7 @@ def main() -> None:
         )
         affine = position_to_world(data)
         sampled, vox_valid = sample_matrices(
-            decibels, result["forward"].to_dataset()["transform"].values, affine
+            decibels, result.vr.forward.matrix.values, affine
         )
         itk_sampled, itk_valid = sample_matrices(
             decibels, reference["transforms"], affine
@@ -474,8 +472,7 @@ def main() -> None:
         )
         shift = np.einsum(
             "tij,jp->tip",
-            result["forward"].to_dataset()["transform"].values
-            - reference["transforms"],
+            result.vr.forward.matrix.values - reference["transforms"],
             points,
         )[:, :3]
         comparison["mapping_rms_mm"] = np.sqrt(
@@ -517,7 +514,7 @@ def main() -> None:
         args.output / "voxreg_result.npz",
         registered=result["images"].to_dataset()["registered"].values,
         valid=result["images"].to_dataset()["valid"].values,
-        transforms=result["forward"].to_dataset()["transform"].values,
+        transforms=result.vr.forward.matrix.values,
         **geometry,
         **{
             name: variable.values

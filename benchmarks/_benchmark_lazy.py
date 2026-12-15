@@ -40,7 +40,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from voxeldata import create_voxeldata, load_array
 
-from voxreg import register, resample
+from voxreg import register, resample, sample_displacement
 from voxreg.preparation import choose_batch_size
 
 PROTOCOL = "voxreg-lazy-benchmark-v3"
@@ -417,11 +417,18 @@ def execute(config: dict[str, Any], output: Path) -> None:
         assert "forward" in result and "inverse" in result
         transforms = {}
         for group in ("forward", "inverse"):
-            transform = result[group].to_dataset()["transform"]
-            transforms[group] = (
-                storage_view(transform).to_dataset(name="field")
-                if config["model"] == "syn"
-                else transform.to_dataset(name="matrix")
+            transform = getattr(result.vr, group)
+            if config["model"] == "syn":
+                # Dense fields keep verification streaming one frame at a time.
+                grid = fixed if group == "forward" else moving.isel(time=0, drop=True)
+                array = storage_view(
+                    sample_displacement(transform, grid, device=config["device"])
+                )
+            else:
+                array = transform.matrix
+            array.attrs["convention"] = result[group].attrs["convention"]
+            transforms[group] = array.to_dataset(
+                name="field" if config["model"] == "syn" else "matrix"
             )
         tree = {
             "images": storage_view(
@@ -643,7 +650,14 @@ def verify(config: dict[str, Any], output: Path, directory: Path) -> dict[str, A
                 assert "forward" in eager
                 delta = (
                     np.linalg.norm(
-                        map_points(eager["forward"].to_dataset()["transform"], points)
+                        map_points(
+                            eager.vr.forward.matrix
+                            if config["model"] != "syn"
+                            else sample_displacement(
+                                eager.vr.forward, fixed, device=config["device"]
+                            ),
+                            points,
+                        )
                         - mapped,
                         axis=0,
                     ).max()

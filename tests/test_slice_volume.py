@@ -9,17 +9,18 @@ from numpy.testing import assert_allclose, assert_array_equal
 from oracles import sample_mixed as sample
 from oracles import voxel
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
 
 from voxreg import position_to_world, register
+from voxreg.parameterization import configure_transform
 from voxreg.sampling import (
     build_world_matrices,
     make_grid,
     recover_initial_parameters,
     sample_rigid,
 )
-from voxreg.transforms import configure_transform
 
 
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine"])
@@ -47,8 +48,8 @@ def test_slice_volume_directions_use_their_own_native_fixed_grid(
     )
     assert result["diagnostics"].to_dataset().valid_fraction > 0.95
     assert not np.allclose(
-        reverse["forward"].to_dataset()["transform"],
-        np.linalg.inv(result["forward"].to_dataset()["transform"]),
+        get_transform_array(reverse),
+        np.linalg.inv(get_transform_array(result)),
         atol=1e-6,
         rtol=0,
     )
@@ -59,15 +60,13 @@ def test_slice_volume_directions_use_their_own_native_fixed_grid(
     )
     errors = (
         np.linalg.norm(
-            ((result["forward"].to_dataset()["transform"].values - truth) @ points)[:3],
+            ((get_transform_array(result).values - truth) @ points)[:3],
             axis=0,
         )
         / 0.35
     )
     assert np.sqrt(np.mean(errors**2)) < 0.25
-    expected, valid = sample(
-        volume, target, result["forward"].to_dataset()["transform"].values
-    )
+    expected, valid = sample(volume, target, get_transform_array(result).values)
     assert_array_equal(result["images"].to_dataset()["valid"], valid)
     assert_allclose(
         result["images"].to_dataset()["registered"].values[valid],
@@ -75,9 +74,7 @@ def test_slice_volume_directions_use_their_own_native_fixed_grid(
         atol=1e-12,
         rtol=0,
     )
-    expected, valid = sample(
-        target, volume, reverse["forward"].to_dataset()["transform"].values
-    )
+    expected, valid = sample(target, volume, get_transform_array(reverse).values)
     assert_array_equal(reverse["images"].to_dataset()["valid"], valid)
     assert_allclose(
         reverse["images"].to_dataset()["registered"].values[valid],
@@ -97,7 +94,7 @@ def test_slice_volume_directions_use_their_own_native_fixed_grid(
         center = np.asarray(
             fitted["diagnostics"].to_dataset().attrs["rotation_center_zyx_mm"]
         )
-        matrix = fitted["forward"].to_dataset()["transform"].values
+        matrix = get_transform_array(fitted).values
         shift = matrix[:3, 3] + (matrix[:3, :3] - np.eye(3)) @ center
         assert_allclose(
             [
@@ -153,13 +150,9 @@ def test_slice_volume_cpu_cuda_unchanged_precision_gate(
     )
     difference = (
         np.linalg.norm(
-            (
-                (
-                    a["forward"].to_dataset()["transform"].values
-                    - b["forward"].to_dataset()["transform"].values
-                )
-                @ points
-            )[:3],
+            ((get_transform_array(a).values - get_transform_array(b).values) @ points)[
+                :3
+            ],
             axis=0,
         )
         / 0.35
@@ -209,7 +202,7 @@ def test_affine_slice_has_nine_parameters_not_twelve(slice_volume_pair_factory):
         recover_initial_parameters(bad, grid, 1)
     collapsed = np.zeros((1, 9))
     collapsed[0, :6] = -grid.slice_basis.reshape(-1)
-    from voxreg.transforms import check_affine_parameters
+    from voxreg.parameterization import check_affine_parameters
 
     assert not check_affine_parameters(torch.tensor(collapsed), grid)[0].any()
 
@@ -254,9 +247,7 @@ def test_nonparallel_slice_planes_need_an_explicit_alignment_choice(model, mode)
         progress=False,
     )
     assert "forward" in result
-    assert_allclose(
-        result["forward"].to_dataset()["transform"], truth, atol=1e-12, rtol=0
-    )
+    assert_allclose(get_transform_array(result), truth, atol=1e-12, rtol=0)
     assert result["diagnostics"].to_dataset().objective < -0.999999
     assert_allclose(
         result["images"]
@@ -303,8 +294,8 @@ def test_batched_slice_targets_seeds_failures_and_chunk_independence(
     ]
     assert list(a["diagnostics"].to_dataset().n_iterations.values) == [3, 3, 0]
     assert_allclose(
-        a["forward"].to_dataset()["transform"],
-        b["forward"].to_dataset()["transform"],
+        get_transform_array(a),
+        get_transform_array(b),
         atol=1e-10,
         rtol=0,
     )
@@ -315,9 +306,7 @@ def test_batched_slice_targets_seeds_failures_and_chunk_independence(
         rtol=0,
         equal_nan=True,
     )
-    assert_allclose(
-        a["forward"].to_dataset()["transform"].values[2], seeds[2], atol=1e-9, rtol=0
-    )
+    assert_allclose(get_transform_array(a).values[2], seeds[2], atol=1e-9, rtol=0)
     assert_array_equal(movie.values, original)
     assert_array_equal(seeds, np.linalg.inv(np.stack((truth, second, truth))))
 
@@ -340,9 +329,7 @@ def test_mixed_no_overlap_retains_public_seed(slice_volume_pair_factory, model):
         assert "forward" in result
         assert result["diagnostics"].to_dataset().status == "insufficient_overlap"
         assert result["diagnostics"].to_dataset().n_iterations == 0
-        assert_allclose(
-            result["forward"].to_dataset()["transform"], seed, atol=1e-12, rtol=0
-        )
+        assert_allclose(get_transform_array(result), seed, atol=1e-12, rtol=0)
         assert not result["images"].to_dataset()["valid"].any()
         assert np.isnan(result["diagnostics"].to_dataset().objective)
 
@@ -362,9 +349,7 @@ def test_reversed_strided_slice_and_volume_grids(slice_volume_pair_factory, mode
         progress=False,
     )
     assert "forward" in result
-    expected, valid = sample(
-        volume, target, result["forward"].to_dataset()["transform"].values
-    )
+    expected, valid = sample(volume, target, get_transform_array(result).values)
     assert_array_equal(result["images"].to_dataset()["valid"], valid)
     assert_allclose(
         result["images"].to_dataset()["registered"].values[valid],
@@ -392,9 +377,7 @@ def test_plane_seed_can_select_the_opposite_normal_orientation(angle):
         progress=False,
     )
     assert "forward" in result
-    assert_allclose(
-        result["forward"].to_dataset()["transform"], pose, atol=1e-12, rtol=0
-    )
+    assert_allclose(get_transform_array(result), pose, atol=1e-12, rtol=0)
     assert result["diagnostics"].to_dataset().objective < -0.999999
 
 
@@ -434,9 +417,7 @@ def test_oblique_mixed_grid_seed_and_native_itk_point_oracle(
         progress=False,
     )
     assert "forward" in result
-    expected, valid = sample(
-        volume, target, result["forward"].to_dataset()["transform"].values
-    )
+    expected, valid = sample(volume, target, get_transform_array(result).values)
     assert_allclose(
         result["images"].to_dataset()["registered"].values[valid],
         expected[valid],
@@ -469,7 +450,7 @@ def test_integer_mixed_output_retains_rounding_and_original_dtype(
     values, valid = sample(
         integer.astype(float),
         target,
-        result["forward"].to_dataset()["transform"].values,
+        get_transform_array(result).values,
     )
     assert_array_equal(
         result["images"].to_dataset()["registered"].values[valid],
@@ -526,8 +507,8 @@ def test_mixed_centering_seed_is_direction_consistent(
     b = register(target, volume, return_transforms=True, **kwargs)
     assert "forward" in b
     assert_allclose(
-        a["forward"].to_dataset()["transform"],
-        np.linalg.inv(b["forward"].to_dataset()["transform"]),
+        get_transform_array(a),
+        np.linalg.inv(get_transform_array(b)),
         atol=1e-12,
         rtol=0,
     )
@@ -551,9 +532,7 @@ def test_volume_grid_centers_within_singleton_voxel_extent_are_valid(
     assert not result["images"].to_dataset()["valid"].values[:12].any()
     assert not result["images"].to_dataset()["valid"].values[13:].any()
     assert result["images"].to_dataset()["valid"].values[12].any()
-    expected, valid = sample(
-        target, volume, result["forward"].to_dataset()["transform"].values
-    )
+    expected, valid = sample(target, volume, get_transform_array(result).values)
     assert_array_equal(result["images"].to_dataset()["valid"], valid)
     assert_allclose(
         result["images"].to_dataset()["registered"].values[valid],
@@ -579,5 +558,5 @@ def test_parallel_plane_centering_and_translation_model():
         progress=False,
     )
     assert "forward" in result
-    assert_allclose(result["forward"].to_dataset()["transform"], af, atol=1e-12, rtol=0)
+    assert_allclose(get_transform_array(result), af, atol=1e-12, rtol=0)
     assert result["diagnostics"].to_dataset().objective < -0.999999

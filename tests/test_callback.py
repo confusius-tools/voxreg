@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import list_transform_variables
 
 from voxreg import register
 
@@ -66,7 +67,11 @@ def test_callback_preserves_results_and_reports_frame_clocks(
         ),
         callback_interval=2,
     )
-    for name in ["images/registered", "images/valid", "forward/transform"]:
+    for name in [
+        "images/registered",
+        "images/valid",
+        *list_transform_variables(baseline),
+    ]:
         assert_array_equal(reported[name].values, baseline[name].values)
     for name in baseline["diagnostics"].to_dataset():
         assert_array_equal(
@@ -130,7 +135,11 @@ def test_callback_arrays_are_owned_and_invalid_metrics_are_nan(
         callback=mutate,
         callback_interval=1,
     )
-    for name in ["images/registered", "images/valid", "forward/transform"]:
+    for name in [
+        "images/registered",
+        "images/valid",
+        *list_transform_variables(baseline),
+    ]:
         assert_array_equal(reported[name].values, baseline[name].values)
     for frames, steps, metric in seen:
         assert not (frames == 999).any()

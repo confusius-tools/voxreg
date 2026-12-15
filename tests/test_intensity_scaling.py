@@ -5,6 +5,7 @@ import pytest
 import torch
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import Stage, position_to_world, register, resample
 from voxreg.preparation import prepare_fitting_images
@@ -237,8 +238,8 @@ def test_independent_transforms_match_pretransformed_fit_and_native_resampling(
     # CUDA histogram atomics accumulate floating-point weights in arbitrary order.
     atomic_histogram = metric == "mi" and device == "cuda"
     assert_allclose(
-        result["forward"].to_dataset()["transform"],
-        expected["forward"].to_dataset()["transform"],
+        get_transform_array(result),
+        get_transform_array(expected),
         rtol=0,
         atol=1e-5 if atomic_histogram else 1e-11,
     )
@@ -251,9 +252,7 @@ def test_independent_transforms_match_pretransformed_fit_and_native_resampling(
     assert_array_equal(
         result["images"].to_dataset()["valid"], expected["images"].to_dataset()["valid"]
     )
-    native, valid = resample(
-        data, fixed, result["forward"].to_dataset()["transform"], device=device
-    )
+    native, valid = resample(data, fixed, get_transform_array(result), device=device)
     assert_allclose(
         result["images"].to_dataset()["registered"], native, rtol=0, atol=1e-11
     )
@@ -302,9 +301,7 @@ def test_moment_initialization_uses_native_weights(
     affine = position_to_world(data)
     expected = np.broadcast_to(np.eye(4), (len(data), 4, 4)).copy()
     expected[:, :3, 3] = (centroids - centroids[0]) @ affine[:3, :3].T
-    assert_allclose(
-        native["forward"].to_dataset()["transform"], expected, rtol=0, atol=1e-12
-    )
+    assert_allclose(get_transform_array(native), expected, rtol=0, atol=1e-12)
     scaled = register(
         data,
         fixed,
@@ -314,8 +311,8 @@ def test_moment_initialization_uses_native_weights(
     )
     assert "forward" in scaled
     assert_array_equal(
-        scaled["forward"].to_dataset()["transform"],
-        native["forward"].to_dataset()["transform"],
+        get_transform_array(scaled),
+        get_transform_array(native),
     )
     assert_array_equal(
         scaled["images"].to_dataset()["registered"],
@@ -337,7 +334,7 @@ def test_moment_initialization_uses_native_weights(
     )
     if not explicit:
         assert_array_equal(scaled["images"].to_dataset()["registered"][0], data[0])
-        assert_array_equal(scaled["forward"].to_dataset()["transform"][0], np.eye(4))
+        assert_array_equal(get_transform_array(scaled)[0], np.eye(4))
 
 
 @pytest.mark.parametrize("scaling", ["log1p", "sqrt", 2.0])
@@ -354,8 +351,8 @@ def test_batches_do_not_recondition_frames(recording_factory, scaling):
     together = register(data, batch_size=3, **options)
     assert "forward" in serial and "forward" in together
     assert_allclose(
-        serial["forward"].to_dataset()["transform"],
-        together["forward"].to_dataset()["transform"],
+        get_transform_array(serial),
+        get_transform_array(together),
         rtol=0,
         atol=1e-7,
     )

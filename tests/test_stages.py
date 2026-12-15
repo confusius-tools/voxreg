@@ -10,6 +10,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference, voxel
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import Stage, position_to_world, register, resample
 
@@ -37,8 +38,8 @@ def test_single_stage_preserves_single_model(
     for name in (
         "images/registered",
         "images/valid",
-        "forward/transform",
-        "inverse/transform",
+        "forward",
+        "inverse",
     ):
         xr.testing.assert_identical(staged[name], baseline[name])
     xr.testing.assert_equal(
@@ -78,18 +79,18 @@ def test_stage_overrides_and_manual_handoff(linear_pair_factory, device, planar)
             initial_transform=seed,
             **{**options, **settings},
         )
-        seed = manual["forward"].to_dataset()["transform"]
+        seed = get_transform_array(manual)
     assert "forward" in actual and "forward" in manual
     assert "inverse" in actual and "inverse" in manual
     assert_allclose(
-        actual["forward"].to_dataset()["transform"],
-        manual["forward"].to_dataset()["transform"],
+        get_transform_array(actual),
+        get_transform_array(manual),
         rtol=0,
         atol=2e-12,
     )
     assert_allclose(
-        actual["inverse"].to_dataset()["transform"],
-        manual["inverse"].to_dataset()["transform"],
+        get_transform_array(actual, "inverse", moving),
+        get_transform_array(manual, "inverse", moving),
         rtol=0,
         atol=2e-12,
     )
@@ -151,7 +152,7 @@ def test_intermediate_slice_overlap_matches_returned_masks(
         series,
         fixed,
         transform="rigid",
-        initial_transform=first["forward"].to_dataset()["transform"],
+        initial_transform=get_transform_array(first),
         **options,
     )
     for index, standalone in enumerate((first, final)):
@@ -166,7 +167,7 @@ def test_intermediate_slice_overlap_matches_returned_masks(
             rtol=1e-7,
         )
     assert np.ptp(first["diagnostics"].to_dataset().valid_fraction.values) > 0
-    xr.testing.assert_equal(staged["forward/transform"], final["forward/transform"])
+    xr.testing.assert_equal(get_transform_array(staged), get_transform_array(final))
     xr.testing.assert_equal(staged["images/valid"], final["images/valid"])
 
 
@@ -214,7 +215,7 @@ def test_pipeline_samples_original_only_once(
     assert len(exported_masks) == 1
     assert_array_equal(samples[0], moving.values)
     assert "forward" in result
-    output, valid = resample(moving, fixed, result["forward"].to_dataset()["transform"])
+    output, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         result["images"].to_dataset()["registered"], output, rtol=0, atol=2e-6
     )
@@ -281,20 +282,20 @@ def test_motion_stages_isolate_failures_and_preserve_reference(
     first, second = results
     assert "forward" in first and "forward" in second
     assert_array_equal(
-        first["forward"].to_dataset()["transform"].isel(time=0),
-        second["forward"].to_dataset()["transform"].isel(time=0),
+        get_transform_array(first).isel(time=0),
+        get_transform_array(second).isel(time=0),
     )
     # Float32 fitting can select different reduction kernels for different batches.
     assert_allclose(
-        first["forward"].to_dataset()["transform"].isel(time=2),
-        second["forward"].to_dataset()["transform"].isel(time=2),
+        get_transform_array(first).isel(time=2),
+        get_transform_array(second).isel(time=2),
         rtol=0,
         atol=1e-12,
     )
     assert (
         max_pull_difference(
-            first["forward"].to_dataset()["transform"],
-            second["forward"].to_dataset()["transform"],
+            get_transform_array(first),
+            get_transform_array(second),
             fixed,
         )
         < 0.01
@@ -404,14 +405,12 @@ def test_failed_affine_retains_full_seed_in_terminal_syn(linear_pair_factory, pl
     expected = ((seed @ points) - points)[:3].T.reshape(*fixed.shape, 3)
     assert "forward" in result
     assert_allclose(
-        result["forward"].to_dataset()["transform"].transpose(..., "world_component"),
+        get_transform_array(result).transpose(..., "world_component"),
         expected,
         rtol=0,
         atol=2e-12,
     )
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"]
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result))
     assert_array_equal(result["images"].to_dataset()["registered"], sampled)
     assert_array_equal(result["images"].to_dataset()["valid"], valid)
 
@@ -480,7 +479,7 @@ def test_rigid_affine_syn_recovers_physical_truth(
         progress=False,
     )
     actual = (
-        result["forward/transform"]
+        get_transform_array(result)
         .transpose(..., "world_component")
         .values.reshape(-1, 3)
     )

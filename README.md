@@ -67,16 +67,16 @@ Both eager and lazy registration return a native `xarray.DataTree`:
 /
 ├── images       registered, valid (VoxelData on the fixed grid)
 ├── diagnostics  summary fit and execution diagnostics
-├── forward      transform (only with return_transforms=True)
-├── inverse      transform (only with return_transforms=True)
+├── forward      transform subtree: matrix, or 0/matrix + 1/displacement for SyN
+├── inverse      transform subtree: matrix, or 0/displacement + 1/matrix for SyN
 └── stages       0, 1, ... (diagnostic leaves for explicit pipelines only)
 ```
 
 Forward transforms are fixed→moving world pulls; inverse transforms are
-moving→fixed pulls. Displacement fields use canonical VoxelData dimensions
-`(world_component, [time,] k, j, i)`, with components labelled z/y/x. Nonlinear
-inverse fields keep the original moving grid,
-independent of the fixed-grid image and forward field. Spatial coordinates are
+moving→fixed pulls; transform subtrees are present only with
+`return_transforms=True`. Displacement fields use VoxelData dimensions
+`([time,] world_component, k, j, i)`, with components labelled z/y/x. Both SyN
+residual fields live on the fixed grid. Spatial coordinates are
 local to leaf nodes; the root has no shared grid. Image variables are named
 `registered` and `valid`; map variables are named `transform`. Test optional
 groups with `"forward" in result`, and use `result["diagnostics"].to_dataset()`
@@ -101,7 +101,7 @@ result = voxreg.register(
 | `moving`, `fixed` | VoxelData with physical length units: eager `(k, j, i)` pairs or NumPy/Dask `(time, k, j, i)` recordings. `fixed` is spatial-only and required for a single image. |
 | `transform` | `"translation"`, `"rigid"` (default), `"affine"`, `"syn"`, a `Stage`, or a sequence of model names/`Stage` specifications. Slices use `k=1`; volumes have at least two samples on each axis. |
 | `initialization` | Optional `"center_geometry"`, `"center_moments"`, `"align_planes"` or a fixed→moving world matrix. Defaults to identity. |
-| `initial_transform` | A shared 4 × 4 starting pose or one matrix per moving frame, in time order. For example, pass a previous rigid fit’s `result["forward/transform"]` to refine each frame. When the first frame is the reference, its matrix must be identity. |
+| `initial_transform` | A shared 4 × 4 starting pose or one matrix per moving frame, in time order. For example, pass a previous rigid fit’s `result.vr.forward` to refine each frame. When the first frame is the reference, its matrix must be identity. |
 | `fixed_mask`, `moving_mask` | Optional boolean ROI VoxelData in their own physical grids. Fixed mask is spatial-only; moving mask can be shared or per-frame with matching time labels. Masks restrict fitting at every stage and level. |
 | `moving_intensity_scaling`, `fixed_intensity_scaling` | Independent fitting-only transforms: `None` (default), `"log1p"`, `"sqrt"` or a positive finite power exponent. Fixed scaling applies only to an explicit fixed image. |
 | `moving_winsorize_percentiles`, `fixed_winsorize_percentiles` | Optional lower/upper percentile pairs on the 0–100 scale, e.g. `(1, 99)`. Disabled by default; clip each image independently before intensity transforms. |
@@ -114,7 +114,7 @@ result = voxreg.register(
 | `syn_cc_radius` | SyN local NCC radius in voxels; default `2` gives a rectangular window of width `5`. |
 | `syn_update_sigma`, `syn_total_sigma` | SyN Gaussian smoothing standard deviations in voxels, before update composition and on the accumulated field respectively; defaults `1.5` and `0.5`. Zero disables the corresponding smoothing but still fixes the field boundary at zero, unlike ITK, which skips both. |
 | `device`, `progress` | Device defaults to `"auto"` (CUDA when available, otherwise CPU); explicit `"cpu"`/`"cuda"` are supported. Progress defaults to `"auto"`, or use `False` to silence it. |
-| `return_transforms` | Opt into forward and inverse maps: linear matrices or SyN displacement fields. Dense fields can be much larger than the images. |
+| `return_transforms` | Opt into forward and inverse transforms, read with `result.vr.forward`/`inverse`: an `Affine` for linear models, an affine-plus-residual `Composite` for SyN. SyN residual fields can be much larger than the images. |
 
 Inputs are not modified; outputs retain the moving dtype and time labels. Use
 `valid` to exclude out-of-bounds padding from analysis.
@@ -124,11 +124,17 @@ models raise an error. In a pipeline containing SyN, shared `syn_` options apply
 only to its SyN stage. Smoothing values are standard deviations, not ANTs field
 variances. Local CC uses a uniformly weighted rectangular window.
 
-With `return_transforms=True`, `result["forward/transform"]` holds physical pulls:
-**`moving_world = matrix @ fixed_world`**, in **z/y/x, mm**, and
-`result["inverse/transform"]` the reverse pulls. Linear models return matrices
-and their inverses; SyN returns complete forward displacements on the fixed grid
-and inverse displacements on the moving grid.
+With `return_transforms=True`, `result.vr.forward` is the physical pull from
+fixed world to moving world, in **z/y/x, mm**, and `result.vr.inverse` the
+reverse pull. Linear models return an `Affine`, with
+**`moving_world = matrix @ fixed_world`**. SyN returns a `Composite` that
+applies a residual `DisplacementField` and then the affine seed, in ITK order:
+`Composite((Affine(A), DisplacementField(u)))` maps `p` to `A(p + u(p))`. Its
+inverse is `Composite((DisplacementField(v), Affine(A⁻¹)))`; both residuals live
+on the fixed grid. The tree stores each transform as a subtree, so
+`voxeldata.save` and `voxeldata.load_tree` round-trip it, and `result.vr` reads
+it back. `voxreg.sample_displacement(transform, grid)` evaluates any transform
+as one dense displacement field, for example to export it.
 
 Pass original linear intensities when using `center_moments`; logarithms and other
 nonlinear preprocessing change its centroid weights. Noncoplanar slice pairs
@@ -432,12 +438,13 @@ spatial image pair:
 
 ```python
 result = voxreg.register(moving, fixed, return_transforms=True)
-resampled, valid = voxreg.resample(moving, fixed, result["forward/transform"], device="cuda")
-reverse, reverse_valid = voxreg.resample(fixed, moving, result["inverse/transform"], device="cuda")
+resampled, valid = voxreg.resample(moving, fixed, result.vr.forward, device="cuda")
+reverse, reverse_valid = voxreg.resample(fixed, moving, result.vr.inverse, device="cuda")
 ```
 
 The reference must be spatial-only; for a recording use a spatial frame as the
-reference. Displacement fields must match that grid exactly. Original dtype and
+reference. Composites are evaluated on that grid first; bare displacement
+DataArrays must match it exactly. Original dtype and
 time labels are retained; use `interpolation="nearest"` for labels or masks.
 Halfway between two source positions (within 1e-9 voxels, absorbing affine
 roundoff), `resample` and registration outputs choose the even array index on

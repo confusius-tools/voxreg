@@ -7,18 +7,19 @@ import pytest
 import torch
 import xarray as xr
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
 
 from voxreg import position_to_world, register
+from voxreg.parameterization import check_affine_parameters, configure_transform
 from voxreg.sampling import (
     build_world_matrices,
     make_grid,
     recover_initial_parameters,
     sample_rigid,
 )
-from voxreg.transforms import check_affine_parameters, configure_transform
 
 
 def points(data):
@@ -65,20 +66,15 @@ def test_nonparallel_planes_refine_image_motion_after_geometry_alignment(
     }
     result = register(moving, fixed, return_transforms=True, device=device, **kwargs)
     assert (
-        np.sqrt(
-            np.mean(
-                error(result["forward"].to_dataset()["transform"], truth, fixed) ** 2
-            )
-        )
-        < 0.25
+        np.sqrt(np.mean(error(get_transform_array(result), truth, fixed) ** 2)) < 0.25
     )
     assert result["diagnostics"].to_dataset().objective < -0.999
     if device == "cuda":
         cpu = register(moving, fixed, return_transforms=True, device="cpu", **kwargs)
         assert (
             error(
-                result["forward"].to_dataset()["transform"],
-                cpu["forward"].to_dataset()["transform"],
+                get_transform_array(result),
+                get_transform_array(cpu),
                 fixed,
             ).max()
             < 0.01
@@ -116,9 +112,7 @@ def test_seed_roundtrip_and_itk_oracle(linear_pair_factory, planar, model):
         max_iterations=1,
     )
     assert "forward" in r
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], actual, atol=3e-14, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(r), actual, atol=3e-14, rtol=0)
     assert r["diagnostics"].to_dataset().status == "invalid_metric"
     for key in ("linear_ii", "linear_zz"):
         if key in r["diagnostics"].to_dataset():
@@ -205,7 +199,7 @@ def test_fitting_truth_and_cpu_cuda_precision(
             device=backend,
             progress=False,
         )
-        delta = error(r["forward"].to_dataset()["transform"], truth, fixed)
+        delta = error(get_transform_array(r), truth, fixed)
         assert np.sqrt(np.mean(delta**2)) < 0.25
         assert r["diagnostics"].to_dataset().objective < -0.99
         assert r["diagnostics"].to_dataset().status == "max_iterations"
@@ -213,8 +207,8 @@ def test_fitting_truth_and_cpu_cuda_precision(
     if len(results) > 1:
         assert (
             error(
-                results[0]["forward"].to_dataset()["transform"],
-                results[1]["forward"].to_dataset()["transform"],
+                get_transform_array(results[0]),
+                get_transform_array(results[1]),
                 fixed,
             ).max()
             < 0.01
@@ -242,8 +236,8 @@ def test_series_batch_reference_and_explicit_seed(recording_factory, model, devi
     assert "forward" in b
     fixed = data.isel(time=0, drop=True)
     for first, second in zip(
-        a["forward"].to_dataset()["transform"].values,
-        b["forward"].to_dataset()["transform"].values,
+        get_transform_array(a).values,
+        get_transform_array(b).values,
         strict=True,
     ):
         assert error(first, second, fixed).max() < 0.01
@@ -251,18 +245,18 @@ def test_series_batch_reference_and_explicit_seed(recording_factory, model, devi
         a["diagnostics"].to_dataset().n_iterations,
         b["diagnostics"].to_dataset().n_iterations,
     )
-    np.testing.assert_array_equal(a["forward"].to_dataset()["transform"][0], np.eye(4))
+    np.testing.assert_array_equal(get_transform_array(a)[0], np.eye(4))
     np.testing.assert_array_equal(a["images"].to_dataset()["registered"][0], data[0])
     c = register(
         data,
         return_transforms=True,
         transform=model,
-        initialization=a["forward"].to_dataset()["transform"],
+        initialization=get_transform_array(a),
         max_iterations=1,
         progress=False,
     )
     assert c["diagnostics"].to_dataset().status[0] == "reference"
-    bad = a["forward"].to_dataset()["transform"].copy(deep=True)
+    bad = get_transform_array(a).copy(deep=True)
     bad.values[0, :3, 3] += (
         0.1 * make_grid(data.isel(time=0, drop=True), data).basis[:, 0]
     )
@@ -363,16 +357,9 @@ def test_affine_seed_is_refined_as_full_pose_not_frozen_prefix(
     )
     assert "forward" in r
     before = np.sqrt(np.mean(error(seed, truth, fixed) ** 2))
-    after = np.sqrt(
-        np.mean(error(r["forward"].to_dataset()["transform"], truth, fixed) ** 2)
-    )
+    after = np.sqrt(np.mean(error(get_transform_array(r), truth, fixed) ** 2))
     assert after < 0.25 and after < before / 4
-    assert (
-        np.max(
-            np.abs(r["forward"].to_dataset()["transform"].values[:3, :3] - seed[:3, :3])
-        )
-        > 1e-4
-    )
+    assert np.max(np.abs(get_transform_array(r).values[:3, :3] - seed[:3, :3])) > 1e-4
 
 
 @pytest.mark.parametrize("planar", [False, True])
@@ -394,7 +381,7 @@ def test_affine_final_interpolation_preserves_float64_detail(
     assert "forward" in r
     coordinates = (
         np.linalg.inv(position_to_world(moving))
-        @ r["forward"].to_dataset()["transform"].values
+        @ get_transform_array(r).values
         @ points(fixed)
     )[:3]
     expected = map_coordinates(
@@ -424,9 +411,7 @@ def test_reflecting_affine_seed_is_preserved(linear_pair_factory):
         progress=False,
     )
     assert "forward" in r
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], truth, atol=3e-14, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(r), truth, atol=3e-14, rtol=0)
 
 
 @pytest.mark.parametrize("model", ["translation", "affine"])
@@ -476,10 +461,9 @@ def test_affine_candidate_guard_is_per_frame_and_keeps_best(
         progress=False,
     )
     assert "forward" in r
-    assert np.isfinite(r["forward"].to_dataset()["transform"]).all()
+    assert np.isfinite(get_transform_array(r)).all()
     assert np.all(
-        np.abs(np.linalg.det(r["forward"].to_dataset()["transform"].values[:, :3, :3]))
-        > 1e-8
+        np.abs(np.linalg.det(get_transform_array(r).values[:, :3, :3])) > 1e-8
     )
     assert set(r["diagnostics"].to_dataset().status.values) <= {
         "invalid_transform",
@@ -524,9 +508,7 @@ def test_invalid_affine_frame_does_not_stop_companions(
         result["diagnostics"].to_dataset().status,
         ["invalid_transform", "max_iterations"],
     )
-    np.testing.assert_array_equal(
-        result["forward"].to_dataset()["transform"][0], np.eye(4)
-    )
+    np.testing.assert_array_equal(get_transform_array(result)[0], np.eye(4))
 
 
 def test_default_is_identical_to_explicit_rigid(recording_factory):
@@ -542,7 +524,7 @@ def test_default_is_identical_to_explicit_rigid(recording_factory):
     for field in (
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ):
         xr.testing.assert_equal(a[field], b[field])
@@ -586,8 +568,8 @@ def test_stopped_frames_leave_the_evaluated_batch(recording_factory, monkeypatch
         ["max_iterations"] + ["invalid_metric"] * 3,
     )
     np.testing.assert_array_equal(
-        batch["forward"].to_dataset()["transform"][0],
-        alone["forward"].to_dataset()["transform"][0],
+        get_transform_array(batch)[0],
+        get_transform_array(alone)[0],
     )
 
 

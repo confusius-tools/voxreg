@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from result_transforms import get_transform_array
 from voxeldata import create_voxeldata
 
 from voxreg import register
@@ -30,7 +31,7 @@ def test_aligned_smaller_moving_image_is_not_rejected(shape, model, device):
     assert 0 < float(result["diagnostics"].to_dataset().valid_fraction) < 0.5
     assert result["diagnostics"].to_dataset().objective < -0.999999
     np.testing.assert_allclose(
-        result["forward"].to_dataset()["transform"], np.eye(4), atol=1e-12, rtol=0
+        get_transform_array(result), np.eye(4), atol=1e-12, rtol=0
     )
     assert result["images"].to_dataset()["registered"].dtype == np.float64
     np.testing.assert_allclose(
@@ -65,7 +66,7 @@ def test_mathematical_sample_minimum_not_coverage_fraction(valid_count):
         "max_iterations" if valid_count == 2 else "insufficient_overlap"
     )
     assert result["diagnostics/n_iterations"].item() == int(valid_count == 2)
-    np.testing.assert_array_equal(result["forward/transform"], np.eye(4))
+    np.testing.assert_array_equal(get_transform_array(result), np.eye(4))
 
 
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine"])
@@ -107,9 +108,7 @@ def test_no_overlap_keeps_seed_and_original_fill(model):
     assert result["diagnostics"].to_dataset().status == "insufficient_overlap"
     assert result["diagnostics"].to_dataset().n_iterations == 0
     assert not result["images"].to_dataset()["valid"].any()
-    np.testing.assert_allclose(
-        result["forward"].to_dataset()["transform"], seed, atol=1e-12, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(result), seed, atol=1e-12, rtol=0)
     np.testing.assert_array_equal(
         result["images"].to_dataset()["registered"], np.full_like(values, values.min())
     )

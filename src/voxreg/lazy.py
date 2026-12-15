@@ -26,6 +26,17 @@ from voxreg.progress import enable_lazy_progress
 from voxreg.pyramid import validate_schedule
 from voxreg.results import assemble_result_tree, build_output_template
 from voxreg.stages import Stage, resolve_stages
+from voxreg.transforms import (
+    Affine,
+    Composite,
+    DisplacementField,
+    Transform,
+    flatten_transform,
+    get_time_coordinate,
+    label_displacement,
+    label_matrices,
+    unflatten_transform,
+)
 
 _LOCAL_EXECUTION_LOCK = threading.Lock()
 """Conservative one-fitting-task-at-a-time limit for local threaded execution."""
@@ -397,31 +408,26 @@ def _run_registration_batch(
         )
 
 
-def _registration_values(result: xr.DataTree, name: str) -> np.ndarray:
+def _registration_values(result: xr.DataTree, path: str) -> np.ndarray:
     """Project one eager spatial result without repeating fitting.
 
     Parameters
     ----------
     result : xarray.DataTree
         Shared batch result.
-    name : str
-        Image, mask or map attribute.
+    path : str
+        Variable path such as `images/registered` or `forward/1/displacement`.
 
     Returns
     -------
     numpy.ndarray
-        Bounded eager values for a Dask output block.
+        Bounded eager values for a Dask output block, with displacement
+        components before the spatial axes.
     """
-    path = {
-        "registered": "images/registered",
-        "valid": "images/valid",
-        "forward_transforms": "forward/transform",
-        "inverse_transforms": "inverse/transform",
-    }[name]
-    group, variable = path.split("/")
+    group, variable = path.rsplit("/", 1)
     value = result[group].to_dataset()[variable]
     if "world_component" in value.dims:
-        value = value.transpose("time", *VOXEL_DIMS, "world_component")
+        value = value.transpose("time", "world_component", *VOXEL_DIMS)
     return value.values
 
 
@@ -811,8 +817,10 @@ def register_lazy(
             axis=0,
         )
 
-    registered = template.copy(data=assemble("registered", image_shape, moving.dtype))
-    valid = template.copy(data=assemble("valid", image_shape, bool))
+    registered = template.copy(
+        data=assemble("images/registered", image_shape, moving.dtype)
+    )
+    valid = template.copy(data=assemble("images/valid", image_shape, bool))
     valid.attrs = {"description": "Valid moving-image sample centers"}
     model, final_settings = stages[-1][0].transform, stages[-1][1]
     if staged and len(stages) > 1:
@@ -843,43 +851,144 @@ def register_lazy(
     )
     forward = inverse = None
     if settings.return_transforms:
+
+        def matrices(path):
+            """Label lazy per-frame matrices.
+
+            Parameters
+            ----------
+            path : str
+                Matrix variable path in each batch result.
+
+            Returns
+            -------
+            Affine
+                Lazy matrices labelled with recording time.
+            """
+            return Affine(
+                label_matrices(assemble(path, (4, 4), np.float64), moving.time)
+            )
+
+        def displacement(path):
+            """Label lazy per-frame residual fields on the output lattice.
+
+            Parameters
+            ----------
+            path : str
+                Displacement variable path in each batch result.
+
+            Returns
+            -------
+            DisplacementField
+                Lazy displacements labelled with recording time.
+            """
+            values = assemble(path, (3, *image_shape), np.float64)
+            lattice = template.isel(time=0, drop=True)
+            return DisplacementField(label_displacement(values, lattice, moving.time))
+
         if model == "syn":
-            forward = template.expand_dims(
-                world_component=["z", "y", "x"], axis=-1
-            ).copy(data=assemble("forward_transforms", (*image_shape, 3), np.float64))
-            inverse = moving.expand_dims(world_component=["z", "y", "x"], axis=-1).copy(
-                data=assemble(
-                    "inverse_transforms",
-                    (*(moving.sizes[d] for d in VOXEL_DIMS), 3),
-                    np.float64,
-                )
+            forward = Composite(
+                (matrices("forward/0/matrix"), displacement("forward/1/displacement"))
             )
-            forward.name = inverse.name = "displacement"
-            attrs = {
-                "representation": "displacement",
-                "spatial_units": "mm",
-                "units": "mm",
-            }
+            inverse = Composite(
+                (displacement("inverse/0/displacement"), matrices("inverse/1/matrix"))
+            )
         else:
-            coords = {
-                "time": moving.time,
-                "world_out": ["z", "y", "x", "1"],
-                "world_in": ["z", "y", "x", "1"],
-            }
-            forward = xr.DataArray(
-                assemble("forward_transforms", (4, 4), np.float64),
-                dims=("time", "world_out", "world_in"),
-                coords=coords,
-            )
-            inverse = forward.copy(
-                data=assemble("inverse_transforms", (4, 4), np.float64)
-            )
-            attrs = {"spatial_units": "mm"}
-        forward.attrs = {**attrs, "convention": "fixed-world-to-moving-world pull"}
-        inverse.attrs = {**attrs, "convention": "moving-world-to-fixed-world pull"}
+            forward = matrices("forward/matrix")
+            inverse = matrices("inverse/matrix")
     return assemble_result_tree(
         registered, valid, forward, diagnostics, inverse, stage_diagnostics
     )
+
+
+def _compute_displacement_block(
+    structure: Any,
+    arrays: list[xr.DataArray],
+    reference_to_world: np.ndarray,
+    shape: tuple[int, ...],
+    device: Literal["auto", "cpu", "cuda"],
+) -> np.ndarray:
+    """Evaluate one time chunk of a transform with worker-local device resolution.
+
+    Parameters
+    ----------
+    structure : object
+        Transform structure from `flatten_transform`.
+    arrays : list of xarray.DataArray
+        Eager arrays of the selected frames.
+    reference_to_world : numpy.ndarray
+        (4, 4) millimetre map of the reference lattice.
+    shape : tuple of int
+        Reference lattice shape.
+    device : str
+        Unresolved public device choice.
+
+    Returns
+    -------
+    numpy.ndarray
+        Displacements shaped ([time,] 3, K, J, I).
+    """
+    from voxreg.resampling import compute_displacement_values
+
+    resolved = resolve_device(device)
+    with _execution_slot(resolved):
+        return compute_displacement_values(
+            unflatten_transform(structure, arrays), reference_to_world, shape, resolved
+        )
+
+
+def sample_displacement_lazy(
+    transform: Transform,
+    reference: xr.DataArray,
+    device: Literal["auto", "cpu", "cuda"],
+) -> xr.DataArray:
+    """Construct one displacement task per time chunk of a lazy transform.
+
+    Parameters
+    ----------
+    transform : Transform
+        Transform with at least one Dask-backed array.
+    reference : xarray.DataArray
+        Spatial VoxelData defining the output lattice.
+    device : str
+        Worker-local execution choice.
+
+    Returns
+    -------
+    xarray.DataArray
+        Lazy displacement VoxelData shaped `[time,] world_component, k, j, i`.
+
+    Raises
+    ------
+    ValueError
+        If device settings or transform chunk bounds are invalid.
+    """
+    from voxreg.geometry import position_to_world
+
+    if device not in ("auto", "cpu", "cuda"):
+        raise ValueError("device must be auto, cpu or cuda.")
+    structure, arrays = flatten_transform(transform)
+    time = get_time_coordinate(arrays)
+    shape = tuple(reference.sizes[d] for d in VOXEL_DIMS)
+    reference_to_world = position_to_world(reference)
+    if time is None:
+        ranges, parts = [(0, 1)], [transform]
+    else:
+        ranges = _task_ranges(len(time), None, *arrays)
+        parts = [transform.isel(time=slice(first, last)) for first, last in ranges]
+    blocks = []
+    for (first, last), part in zip(ranges, parts, strict=True):
+        task = delayed(_compute_displacement_block)(
+            structure,
+            [_eager_dependency(array) for array in flatten_transform(part)[1]],
+            reference_to_world,
+            shape,
+            device,
+        )
+        block_shape = (3, *shape) if time is None else (last - first, 3, *shape)
+        blocks.append(da.from_delayed(task, shape=block_shape, dtype=np.float64))
+    values = blocks[0] if time is None else da.concatenate(blocks)
+    return label_displacement(values, reference, time)
 
 
 def _run_resampling_batch(
@@ -991,15 +1100,23 @@ def resample_lazy(
     if device not in ("auto", "cpu", "cuda"):
         raise ValueError("device must be auto, cpu or cuda.")
     source = moving
+    is_transform = isinstance(transforms, Transform)
     labeled = isinstance(transforms, xr.DataArray)
-    per_frame = "time" in transforms.dims if labeled else np.ndim(transforms) == 3
-    count = (
-        transforms.sizes["time"]
-        if labeled and per_frame
-        else np.shape(transforms)[0]
-        if per_frame
-        else 1
-    )
+    if is_transform:
+        structure, arrays = flatten_transform(transforms)
+        transform_time = get_time_coordinate(arrays)
+        per_frame = transform_time is not None
+        count = 1 if transform_time is None else len(transform_time)
+    else:
+        arrays, transform_time = [transforms], None
+        per_frame = "time" in transforms.dims if labeled else np.ndim(transforms) == 3
+        count = (
+            transforms.sizes["time"]
+            if labeled and per_frame
+            else np.shape(transforms)[0]
+            if per_frame
+            else 1
+        )
     spatial = "time" not in moving.dims and not per_frame
     # Tasks share one spatial source; per-task slices of its broadcast time view
     # would each serialize a dense copy.
@@ -1009,12 +1126,48 @@ def resample_lazy(
         else None
     )
     if "time" not in moving.dims:
-        time = transforms.time if labeled and per_frame else np.arange(count)
+        time = (
+            transform_time
+            if transform_time is not None
+            else transforms.time
+            if labeled and per_frame
+            else np.arange(count)
+        )
         moving = moving.expand_dims(time=time)
         validate_registration_geometry(moving)
-    ranges = _task_ranges(moving.sizes["time"], batch_size, source, transforms)
+    ranges = _task_ranges(moving.sizes["time"], batch_size, source, *arrays)
+
+    def select(first, last):
+        """Return one task's transform dependency without loading other frames.
+
+        Parameters
+        ----------
+        first, last : int
+            Half-open frame range of the task.
+
+        Returns
+        -------
+        object
+            Delayed transform rebuilt from bounded array blocks, or the
+            selected matrices or field frames.
+        """
+        if not is_transform:
+            return (
+                _select_frames(transforms, first, last)
+                if labeled
+                else transforms[first:last]
+            )
+        part = transforms.isel(time=slice(first, last)) if per_frame else transforms
+        return delayed(unflatten_transform)(
+            structure, [_eager_dependency(a) for a in flatten_transform(part)[1]]
+        )
+
     template = build_output_template(moving, reference, False)
-    shared = delayed(_eager_dependency(transforms)) if not per_frame else None
+    shared = None
+    if not per_frame:
+        shared = (
+            select(0, count) if is_transform else delayed(_eager_dependency(transforms))
+        )
     grid = reference.coords.to_dataset().drop_vars(
         set(reference.coords) - set(VOXEL_DIMS) - set(WORLD_DIMS)
     )
@@ -1022,15 +1175,7 @@ def resample_lazy(
     outputs, masks = [], []
     shape = tuple(reference.sizes[d] for d in VOXEL_DIMS)
     for first, last in ranges:
-        selected = (
-            _select_frames(transforms, first, last)
-            if labeled
-            else transforms[first:last]
-            if per_frame
-            else shared
-        )
-        if not per_frame:
-            selected = shared
+        selected = select(first, last) if per_frame else shared
         task = delayed(_run_resampling_batch)(
             shared_moving
             if shared_moving is not None

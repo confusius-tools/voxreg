@@ -6,16 +6,17 @@ import SimpleITK as sitk
 import torch
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import to_sitk_image, voxel
+from result_transforms import get_transform_array
 from scipy.spatial.transform import Rotation
 
 from voxreg import linear, position_to_world, register
+from voxreg.parameterization import check_affine_parameters, configure_transform
 from voxreg.sampling import (
     build_world_matrices,
     make_grid,
     recover_initial_parameters,
     sample_rigid,
 )
-from voxreg.transforms import check_affine_parameters, configure_transform
 
 
 def observe_seed(monkeypatch, records):
@@ -90,9 +91,7 @@ def test_native_domains_and_nonidentity_seed_match_sitk_value(
         rtol=0,
     )
     assert_allclose(decoded[0], seed, atol=1e-12, rtol=0)
-    assert_allclose(
-        result["forward"].to_dataset()["transform"], seed, atol=1e-12, rtol=0
-    )
+    assert_allclose(get_transform_array(result), seed, atol=1e-12, rtol=0)
     assert result["images"].to_dataset()["registered"].shape == fixed.shape
     assert result["diagnostics"].to_dataset().attrs["metric_domain"] == (
         "fixed_volume" if moving_slice else "fixed_slice"

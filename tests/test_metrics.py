@@ -6,6 +6,7 @@ import torch
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
+from result_transforms import get_transform_array
 from scipy.interpolate import BSpline
 
 from voxreg import Stage, position_to_world, register, resample
@@ -220,9 +221,7 @@ def test_mi_nonlinear_contrast_recovers_independent_physical_truth(
     points = lattice @ np.vstack(
         (np.indices(fixed.shape).reshape(3, -1), np.ones((1, fixed.size)))
     )
-    residual = ((result["forward"].to_dataset()["transform"].values - truth) @ points)[
-        :3
-    ].T
+    residual = ((get_transform_array(result).values - truth) @ points)[:3].T
     assert np.sqrt(np.mean(np.sum(residual**2, axis=-1))) / ell <= 0.30
 
 
@@ -261,7 +260,7 @@ def test_mi_masks_pyramids_and_original_intensity_output(
     assert result["diagnostics"].to_dataset().level_objective.shape[-1] == 2
     assert reports and all(np.isfinite(loss).all() for loss in reports)
     assert "forward" in result
-    output, valid = resample(moving, fixed, result["forward"].to_dataset()["transform"])
+    output, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         result["images"].to_dataset()["registered"], output, rtol=0, atol=2e-6
     )
@@ -320,8 +319,8 @@ def test_mi_stages_motion_failure_isolation_and_overrides(
     for actual in results[1:]:
         assert (
             max_pull_difference(
-                results[0]["forward"].to_dataset()["transform"],
-                actual["forward"].to_dataset()["transform"],
+                get_transform_array(results[0]),
+                get_transform_array(actual),
                 fixed,
             )
             < 0.01

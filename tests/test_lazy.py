@@ -18,6 +18,7 @@ from distributed.protocol import serialize, to_serialize
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from voxeldata import VoxelToWorldIndex, create_voxeldata, load_array, load_tree, save
 
 from voxreg import Stage, bounded_threads, position_to_world, register, resample
@@ -81,16 +82,16 @@ def test_lazy_registration_matches_eager_with_shared_outputs(
     for output in (
         lazy["images"].to_dataset()["registered"],
         lazy["images"].to_dataset()["valid"],
-        lazy["forward"].to_dataset()["transform"],
-        lazy["inverse"].to_dataset()["transform"],
+        get_transform_array(lazy),
+        get_transform_array(lazy, "inverse", data),
     ):
         assert isinstance(output.data, da.Array)
         assert max(output.data.chunks[output.get_axis_num("time")]) == 1
     outputs = [
         lazy["images"].to_dataset()["registered"],
         lazy["images"].to_dataset()["valid"],
-        lazy["forward"].to_dataset()["transform"],
-        lazy["inverse"].to_dataset()["transform"],
+        get_transform_array(lazy),
+        get_transform_array(lazy, "inverse", data),
         lazy["diagnostics"].to_dataset(),
     ]
     if "stages" in lazy:
@@ -103,7 +104,7 @@ def test_lazy_registration_matches_eager_with_shared_outputs(
     assert (
         max_pull_difference(
             forward,
-            eager["forward"].to_dataset()["transform"],
+            get_transform_array(eager),
             fixed if explicit else data.isel(time=0, drop=True),
         )
         < 0.01
@@ -113,7 +114,7 @@ def test_lazy_registration_matches_eager_with_shared_outputs(
     )
     assert_array_equal(valid, eager["images"].to_dataset()["valid"])
     assert_allclose(
-        inverse, eager["inverse"].to_dataset()["transform"], rtol=0, atol=1e-5
+        inverse, get_transform_array(eager, "inverse", data), rtol=0, atol=1e-5
     )
     for name in eager["diagnostics"].to_dataset().data_vars:
         if eager["diagnostics"].to_dataset()[name].dtype.kind in "USiu":
@@ -173,13 +174,11 @@ def test_lazy_chunk_independence_failure_isolation_and_reference(
     lazy = register(data.chunk(time=batch), batch_size=batch, **options)
     image, transforms, diagnostic = dask.compute(
         lazy["images"].to_dataset()["registered"],
-        lazy["forward"].to_dataset()["transform"],
+        get_transform_array(lazy),
         lazy["diagnostics"].to_dataset(),
         scheduler="synchronous",
     )
-    assert_allclose(
-        transforms, expected["forward"].to_dataset()["transform"], rtol=0, atol=1e-9
-    )
+    assert_allclose(transforms, get_transform_array(expected), rtol=0, atol=1e-9)
     assert_allclose(
         image, expected["images"].to_dataset()["registered"], rtol=0, atol=1e-6
     )
@@ -397,7 +396,7 @@ def test_chained_resampling_preserves_shared_registration_tasks(
     image, valid = resample(
         result["images"].to_dataset()["registered"],
         data.isel(time=0, drop=True),
-        result["inverse"].to_dataset()["transform"],
+        get_transform_array(result, "inverse"),
         device="cpu",
     )
     computed = dask.compute(
@@ -415,7 +414,7 @@ def test_chained_resampling_preserves_shared_registration_tasks(
     expected_image, expected_valid = resample(
         expected["images"].to_dataset()["registered"],
         data.isel(time=0, drop=True),
-        expected["inverse"].to_dataset()["transform"],
+        get_transform_array(expected, "inverse"),
         device="cpu",
     )
     assert_allclose(computed[0], expected_image, rtol=0, atol=1e-6)
@@ -512,7 +511,7 @@ def test_distributed_worker_execution_and_joint_zarr_storage(
             [
                 lazy["images"].to_dataset()["registered"],
                 lazy["images"].to_dataset()["valid"],
-                lazy["forward"].to_dataset()["transform"],
+                get_transform_array(lazy),
                 lazy["diagnostics"].to_dataset(),
             ]
         )
@@ -521,9 +520,7 @@ def test_distributed_worker_execution_and_joint_zarr_storage(
             image, expected["images"].to_dataset()["registered"], rtol=0, atol=1e-6
         )
         assert_array_equal(valid, expected["images"].to_dataset()["valid"])
-        assert_allclose(
-            transforms, expected["forward"].to_dataset()["transform"], rtol=0, atol=1e-9
-        )
+        assert_allclose(transforms, get_transform_array(expected), rtol=0, atol=1e-9)
         assert_array_equal(diagnostics.execution_device, ["cpu"] * 3)
         events = client.get_events("voxreg-test-callback")
         assert {index for _, event in events for index in event["indices"]} == {0, 1, 2}
@@ -690,7 +687,7 @@ def test_distributed_device_execution_and_resampling(recording_factory, device, 
     image, support = resample(
         data.chunk(time=1),
         data.isel(time=0, drop=True),
-        result["forward"].to_dataset()["transform"],
+        get_transform_array(result),
         device=device,
     )
     with (
@@ -813,8 +810,8 @@ def test_lazy_initial_seeds_keep_global_implicit_reference_rules(recording_facto
     )
     assert "forward" in expected and "forward" in result
     assert_allclose(
-        result["forward"].to_dataset()["transform"].compute(scheduler="synchronous"),
-        expected["forward"].to_dataset()["transform"],
+        get_transform_array(result).compute(scheduler="synchronous"),
+        get_transform_array(expected),
         rtol=0,
         atol=1e-9,
     )

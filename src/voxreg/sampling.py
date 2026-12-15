@@ -17,7 +17,7 @@ from voxreg.geometry import (
     same_physical_grid,
 )
 from voxreg.interpolation import Interpolation, sample_cubic_normalized
-from voxreg.transforms import (
+from voxreg.parameterization import (
     build_intrinsic_linear,
     build_linear_world_matrices,
     recover_linear_parameters,

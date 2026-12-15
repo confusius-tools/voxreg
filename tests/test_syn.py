@@ -6,10 +6,17 @@ import torch
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from voxeldata import create_voxeldata
 
-from voxreg import position_to_world, register
+from voxreg import (
+    Affine,
+    Composite,
+    DisplacementField,
+    position_to_world,
+    register,
+)
 from voxreg.metrics import compute_local_ncc
 from voxreg.sampling import sample_displaced
 
@@ -44,7 +51,7 @@ def test_syn_local_correlation_preserves_fit_on_a_bright_background(
         )
         assert_allclose(diagnostics.objective[0], -1, atol=1e-6)
         assert np.isnan(diagnostics.objective[2].item())
-        field = result["forward"].to_dataset()["transform"]
+        field = get_transform_array(result)
         assert np.abs(field.isel(time=1).values).max() > 0
         fits.append((field, diagnostics.objective[:2]))
     for original, bright in zip(*fits, strict=True):
@@ -100,31 +107,21 @@ def test_public_syn_controls(nonlinear_pair_factory, device, planar, options):
             baseline["images"].to_dataset()["valid"],
         )
         xr.testing.assert_identical(
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
-            baseline["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
+            get_transform_array(result).transpose(..., "world_component"),
+            get_transform_array(baseline).transpose(..., "world_component"),
         )
         xr.testing.assert_identical(
-            result["inverse"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
-            baseline["inverse"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
+            get_transform_array(result, "inverse", moving).transpose(
+                ..., "world_component"
+            ),
+            get_transform_array(baseline, "inverse", moving).transpose(
+                ..., "world_component"
+            ),
         )
     else:
         assert not np.array_equal(
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")
-            .values,
-            baseline["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")
-            .values,
+            get_transform_array(result).transpose(..., "world_component").values,
+            get_transform_array(baseline).transpose(..., "world_component").values,
         )
 
 
@@ -226,15 +223,13 @@ def test_syn_known_nonlinear_recovery(
     )
     for actual, expected in [
         (
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
+            get_transform_array(result).transpose(..., "world_component"),
             truth,
         ),
         (
-            result["inverse"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
+            get_transform_array(result, "inverse", moving).transpose(
+                ..., "world_component"
+            ),
             inverse,
         ),
     ]:
@@ -242,7 +237,7 @@ def test_syn_known_nonlinear_recovery(
         assert actual.dims == ("k", "j", "i", "world_component")
         assert actual.dtype == np.float64
         assert list(actual.world_component.values) == ["z", "y", "x"]
-        assert actual.attrs["representation"] == "displacement"
+        assert actual.attrs["spatial_units"] == "mm"
         assert (
             np.sqrt(np.mean(np.sum((actual.values - expected) ** 2, axis=-1))) / ell
             < 0.25
@@ -280,12 +275,10 @@ def test_syn_cpu_cuda_point_gate(
     ]
     for group in ("forward", "inverse"):
         difference = (
-            results[0][group]
-            .to_dataset()["transform"]
+            get_transform_array(results[0], group, moving)
             .transpose(..., "world_component")
             .values
-            - results[1][group]
-            .to_dataset()["transform"]
+            - get_transform_array(results[1], group, moving)
             .transpose(..., "world_component")
             .values
         )
@@ -323,7 +316,7 @@ def test_syn_complete_seed_and_original_output(
     )
     expected = ((seed @ points) - points)[:3].T.reshape(*fixed.shape, 3)
     assert_allclose(
-        r["forward"].to_dataset()["transform"].transpose(..., "world_component").values,
+        get_transform_array(r).transpose(..., "world_component").values,
         expected,
         rtol=0,
         atol=2e-12,
@@ -334,8 +327,7 @@ def test_syn_complete_seed_and_original_output(
             (
                 (
                     points[:3].T
-                    + r["forward"]
-                    .to_dataset()["transform"]
+                    + get_transform_array(r)
                     .transpose(..., "world_component")
                     .values.reshape(-1, 3)
                 ).T,
@@ -365,8 +357,7 @@ def test_syn_complete_seed_and_original_output(
         r["images"].to_dataset()["registered"].xindexes["z"].equals(fixed.xindexes["z"])
     )
     assert (
-        r["inverse"]
-        .to_dataset()["transform"]
+        get_transform_array(r, "inverse", moving)
         .transpose(..., "world_component")
         .xindexes["z"]
         .equals(moving.xindexes["z"])
@@ -408,15 +399,11 @@ def test_syn_reference_failure_isolation_and_chunks(
         assert events[-1] == (3, 3)
         assert_array_equal(result["images"].to_dataset()["registered"][0], recording[0])
         assert_array_equal(
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")[0],
+            get_transform_array(result).transpose(..., "world_component")[0],
             0,
         )
         assert_array_equal(
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")[2],
+            get_transform_array(result).transpose(..., "world_component")[2],
             0,
         )
         assert list(result["diagnostics"].to_dataset().status.values) == [
@@ -437,8 +424,7 @@ def test_syn_reference_failure_isolation_and_chunks(
                 np.mean(
                     np.sum(
                         (
-                            result["forward"]
-                            .to_dataset()["transform"]
+                            get_transform_array(result)
                             .transpose(..., "world_component")[1]
                             .values
                             - truth
@@ -454,14 +440,8 @@ def test_syn_reference_failure_isolation_and_chunks(
     assert "forward" in results[0] and "forward" in results[1]
     assert (
         np.linalg.norm(
-            results[0]["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")
-            .values
-            - results[1]["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")
-            .values,
+            get_transform_array(results[0]).transpose(..., "world_component").values
+            - get_transform_array(results[1]).transpose(..., "world_component").values,
             axis=-1,
         ).max()
         / _ell(fixed)
@@ -596,12 +576,8 @@ def test_syn_float32_working_fields_keep_double_geometry_and_original_data(
     )
     assert "forward" in result and "inverse" in result
     assert (
-        result["forward"]
-        .to_dataset()["transform"]
-        .transpose(..., "world_component")
-        .dtype
-        == result["inverse"]
-        .to_dataset()["transform"]
+        get_transform_array(result).transpose(..., "world_component").dtype
+        == get_transform_array(result, "inverse", moving)
         .transpose(..., "world_component")
         .dtype
         == np.float64
@@ -638,15 +614,11 @@ def test_syn_float32_fitting_is_independent_of_large_world_origin(
     )
     assert "forward" in original and "forward" in shifted
     assert np.any(
-        original["forward"]
-        .to_dataset()["transform"]
-        .transpose(..., "world_component")
-        .values
-        != 0
+        get_transform_array(original).transpose(..., "world_component").values != 0
     )
     assert_allclose(
-        shifted["forward"].to_dataset()["transform"].transpose(..., "world_component"),
-        original["forward"].to_dataset()["transform"].transpose(..., "world_component"),
+        get_transform_array(shifted).transpose(..., "world_component"),
+        get_transform_array(original).transpose(..., "world_component"),
         rtol=0,
         atol=1e-9,
     )
@@ -690,14 +662,10 @@ def test_syn_exchange_symmetry_is_not_one_way(nonlinear_pair_factory, device, pl
     # A same-domain mathematical symmetry check, not anatomical accuracy evidence.
     assert (
         np.linalg.norm(
-            forward["inverse"]
-            .to_dataset()["transform"]
+            get_transform_array(forward, "inverse", moving)
             .transpose(..., "world_component")
             .values
-            - backward["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component")
-            .values,
+            - get_transform_array(backward).transpose(..., "world_component").values,
             axis=-1,
         ).max()
         / _ell(fixed)
@@ -746,11 +714,9 @@ def test_local_ncc_against_explicit_neighborhoods(device, shape, dtype):
 
 
 @pytest.mark.parametrize("planar", [True, False])
-def test_syn_chunked_field_exports_match_single_chunk(
-    nonlinear_pair_factory, monkeypatch, device, planar
+def test_syn_exports_seed_and_fixed_grid_residuals(
+    nonlinear_pair_factory, device, planar
 ):
-    from voxreg import syn
-
     fixed, moving, *_ = nonlinear_pair_factory(planar)
     # Two frames with different seeds exercise batched chunks and affine terms.
     recording = xr.concat(
@@ -775,16 +741,27 @@ def test_syn_chunked_field_exports_match_single_chunk(
         "return_transforms": True,
         "progress": False,
     }
-    single = register(recording, fixed, **options)
-    # A one-byte target forces one-voxel chunks through every export step.
-    monkeypatch.setattr(syn, "_EXPORT_CHUNK_BYTES", 1)
-    chunked = register(recording, fixed, **options)
-    for name in ("forward", "inverse"):
-        expected = single[name].to_dataset()["transform"]
-        actual = chunked[name].to_dataset()["transform"]
-        assert actual.dtype == np.float64
-        assert actual.dims == expected.dims
-        assert_allclose(actual.values, expected.values, rtol=0, atol=1e-12)
+    result = register(recording, fixed, **options)
+    forward, inverse = result.vr.forward, result.vr.inverse
+    assert isinstance(forward, Composite) and isinstance(inverse, Composite)
+    seed, forward_field = forward.transforms
+    inverse_field, inverse_seed = inverse.transforms
+    assert isinstance(seed, Affine) and isinstance(inverse_seed, Affine)
+    assert_allclose(seed.matrix.values, seeds, rtol=0, atol=1e-12)
+    assert_allclose(
+        inverse_seed.matrix.values @ seeds,
+        np.broadcast_to(np.eye(4), seeds.shape),
+        atol=1e-12,
+    )
+    for field in (forward_field, inverse_field):
+        assert isinstance(field, DisplacementField)
+        assert field.displacement.sizes == {
+            "time": 2,
+            "world_component": 3,
+            **fixed.sizes,
+        }
+        assert np.abs(field.displacement.values).max() > 1e-4
+    actual = get_transform_array(result, "inverse", recording)
     # The export carries both the affine seed and a fitted residual.
     world = (
         np.moveaxis(np.indices(moving.shape), 0, -1)
@@ -856,7 +833,9 @@ def test_syn_inverse_export_round_trips_through_forward(nonlinear_pair_factory, 
         progress=False,
     )
     forward, inverse = (
-        fitted[name].to_dataset()["transform"].transpose("world_component", ...).values
+        get_transform_array(fitted, name, moving)
+        .transpose("world_component", ...)
+        .values
         for name in ("forward", "inverse")
     )
     points = np.moveaxis(np.indices(moving.shape), 0, -1) @ am[:3, :3].T + am[:3, 3]

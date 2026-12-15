@@ -10,8 +10,8 @@ from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
 
 from voxreg import position_to_world
+from voxreg.parameterization import configure_transform
 from voxreg.sampling import make_grid, recover_initial_parameters, sample_rigid
-from voxreg.transforms import configure_transform
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

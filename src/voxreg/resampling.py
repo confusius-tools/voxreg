@@ -5,6 +5,7 @@ from typing import Literal
 import numpy as np
 import numpy.typing as npt
 import torch
+import torch.nn.functional as F
 import xarray as xr
 
 from voxreg.geometry import (
@@ -21,6 +22,7 @@ from voxreg.interpolation import (
     sample_cubic_spline,
     select_resampling_dtype,
 )
+from voxreg.parameterization import validate_matrices
 from voxreg.preparation import choose_batch_size, resolve_device
 from voxreg.results import build_output_template
 from voxreg.sampling import (
@@ -29,7 +31,16 @@ from voxreg.sampling import (
     sample_nearest,
     sample_normalized_grid,
 )
-from voxreg.transforms import validate_matrices
+from voxreg.transforms import (
+    Affine,
+    Composite,
+    DisplacementField,
+    Transform,
+    flatten_transform,
+    get_field_lattice,
+    get_time_coordinate,
+    label_displacement,
+)
 
 _LINEAR_BLOCK_POINTS = 2**17
 """Target number of CPU samples sharing temporary linear interpolation buffers."""
@@ -154,10 +165,245 @@ def _sample_linear(
     return sampled
 
 
+def _sample_world_field(
+    values: torch.Tensor, world_to_voxel: torch.Tensor, points: torch.Tensor
+) -> torch.Tensor:
+    """Interpolate world displacements linearly at world points.
+
+    Parameters
+    ----------
+    values : torch.Tensor
+        Float64 millimetre displacements shaped (3, K, J, I).
+    world_to_voxel : torch.Tensor
+        (4, 4) map from query coordinates to array positions of the field lattice.
+    points : torch.Tensor
+        Float64 z/y/x query points shaped (N, 3), in the frame `world_to_voxel`
+        expects.
+
+    Returns
+    -------
+    torch.Tensor
+        Displacements shaped (N, 3), zero beyond half a voxel outside the lattice.
+    """
+    voxel = points @ world_to_voxel[:3, :3].T + world_to_voxel[:3, 3]
+    if values.shape[1] == 1:
+        # A single-slice field is a plane: like SyN fitting, it ignores `k`.
+        voxel, values = voxel[:, 1:], values[:, 0]
+    sizes = torch.tensor(values.shape[1:], dtype=torch.float64, device=values.device)
+    valid = ((voxel >= -0.5) & (voxel < sizes - 0.5)).all(dim=-1)
+    half = (sizes - 1) / 2
+    normalized = (voxel / torch.where(half > 0, half, 1) - 1).flip(-1)
+    layout = normalized.reshape(1, *([1] * (len(sizes) - 1)), *normalized.shape)
+    sampled = F.grid_sample(
+        values[None], layout, mode="bilinear", padding_mode="border", align_corners=True
+    ).reshape(3, -1)
+    return torch.where(valid, sampled, 0).T
+
+
+def _evaluate_displacement(
+    transform: Transform,
+    reference_to_world: npt.NDArray[np.float64],
+    shape: tuple[int, ...],
+    device: str,
+) -> torch.Tensor:
+    """Evaluate a pull minus the identity at every reference voxel on a device.
+
+    Parameters
+    ----------
+    transform : Transform
+        Eager pull from reference world to source world.
+    reference_to_world : numpy.ndarray
+        (4, 4) millimetre array-position-to-world map of the reference lattice.
+    shape : tuple of int
+        Reference lattice shape (K, J, I).
+    device : str
+        Resolved torch device.
+
+    Returns
+    -------
+    torch.Tensor
+        Float64 millimetre displacements shaped (frames, 3, K, J, I), with one
+        frame when every member is shared.
+    """
+    members = transform.transforms if isinstance(transform, Composite) else (transform,)
+    time = get_time_coordinate(flatten_transform(transform)[1])
+    count = 1 if time is None else len(time)
+    # Points are offsets from the reference origin, as in SyN fitting, so large
+    # world origins do not cancel float64 precision.
+    origin = reference_to_world[:3, 3]
+    indices = np.indices(shape, dtype=np.float64).reshape(3, -1).T
+    points = torch.tensor(indices @ reference_to_world[:3, :3].T, device=device)
+    affines: dict[int, torch.Tensor] = {}
+    fields: dict[int, tuple[xr.DataArray, float, torch.Tensor]] = {}
+    order = list(reversed(members))
+    for position, member in enumerate(order):
+        if isinstance(member, Affine):
+            matrices = validate_matrices(member.matrix, count).copy()
+            matrices[:, :3, 3] += (matrices[:, :3, :3] - np.eye(3)) @ origin
+            affines[position] = torch.tensor(matrices, device=device)
+            continue
+        assert isinstance(member, DisplacementField)
+        field = member.displacement
+        lattice = get_field_lattice(field)
+        if "time" in lattice.dims:
+            lattice = lattice.isel(time=0)
+        to_world = position_to_world(lattice)
+        to_voxel = np.eye(4)
+        to_voxel[:3, :3] = np.linalg.inv(to_world[:3, :3])
+        to_voxel[:3, 3] = to_voxel[:3, :3] @ (origin - to_world[:3, 3])
+        fields[position] = (
+            field.transpose(
+                *(("time",) if "time" in field.dims else ()),
+                "world_component",
+                *VOXEL_DIMS,
+            ),
+            length_scale_to_mm(field.attrs["spatial_units"]),
+            torch.tensor(to_voxel, device=device),
+        )
+    out = torch.empty((count, 3, len(points)), dtype=torch.float64, device=device)
+    for frame in range(count):
+        current = points
+        for position in range(len(order)):
+            if position in affines:
+                matrix = affines[position][frame]
+                current = current @ matrix[:3, :3].T + matrix[:3, 3]
+                continue
+            field, scale, world_to_voxel = fields[position]
+            values = field.isel(time=frame) if "time" in field.dims else field
+            tensor = torch.tensor(
+                np.asarray(values.values, dtype=np.float64) * scale, device=device
+            )
+            current = current + _sample_world_field(tensor, world_to_voxel, current)
+        out[frame] = (current - points).T
+    return out.reshape(count, 3, *shape)
+
+
+def _evaluate_batch_displacement(
+    transform: Transform,
+    reference_to_world: npt.NDArray[np.float64],
+    shape: tuple[int, ...],
+    device: str,
+) -> torch.Tensor:
+    """Evaluate one frame batch in the layout used by field resampling.
+
+    Parameters
+    ----------
+    transform : Transform
+        Eager pull for the batch frames, or a shared pull.
+    reference_to_world : numpy.ndarray
+        (4, 4) millimetre array-position-to-world map of the reference lattice.
+    shape : tuple of int
+        Reference lattice shape (K, J, I).
+    device : str
+        Resolved torch device.
+
+    Returns
+    -------
+    torch.Tensor
+        Float64 millimetre displacements shaped (frames, K, J, I, 3).
+
+    Raises
+    ------
+    ValueError
+        If any displacement is not finite.
+    """
+    values = _evaluate_displacement(transform, reference_to_world, shape, device)
+    if not torch.isfinite(values).all():
+        raise ValueError("transforms must contain finite real numeric values.")
+    return values.movedim(1, -1)
+
+
+def compute_displacement_values(
+    transform: Transform,
+    reference_to_world: npt.NDArray[np.float64],
+    shape: tuple[int, ...],
+    device: str,
+) -> npt.NDArray[np.float64]:
+    """Evaluate a pull minus the identity at every reference voxel.
+
+    Parameters
+    ----------
+    transform : Transform
+        Eager pull from reference world to source world.
+    reference_to_world : numpy.ndarray
+        (4, 4) millimetre array-position-to-world map of the reference lattice.
+    shape : tuple of int
+        Reference lattice shape (K, J, I).
+    device : str
+        Resolved torch device.
+
+    Returns
+    -------
+    numpy.ndarray
+        Float64 millimetre displacements shaped ([time,] 3, K, J, I); `time`
+        is present when any member is per-frame.
+    """
+    values = _evaluate_displacement(transform, reference_to_world, shape, device)
+    values = values.cpu().numpy()
+    timed = get_time_coordinate(flatten_transform(transform)[1]) is not None
+    return values if timed else values[0]
+
+
+def sample_displacement(
+    transform: Transform,
+    reference: xr.DataArray,
+    *,
+    device: Literal["auto", "cpu", "cuda"] = "auto",
+) -> xr.DataArray:
+    """Evaluate a transform as a displacement field on a reference grid.
+
+    Each reference voxel center `p` maps to `transform(p) - p`. Use this to
+    export a composite as one dense field or to compare transforms voxel by
+    voxel.
+
+    Parameters
+    ----------
+    transform : Transform
+        World pull from the reference grid's space to the source space, such as
+        `result.vr.forward` with the fixed image as reference.
+    reference : xarray.DataArray
+        Spatial VoxelData defining the output lattice; its intensities are unused.
+    device : {"auto", "cpu", "cuda"}, default: "auto"
+        Torch device used for evaluation. Auto selects CUDA when available.
+        Lazy transforms resolve it when each task runs.
+
+    Returns
+    -------
+    xarray.DataArray
+        Float64 millimetre displacement VoxelData on the reference lattice with
+        dimensions `[time,] world_component, k, j, i`. Dask-backed when any
+        transform array is, with one task per time chunk.
+
+    Raises
+    ------
+    TypeError
+        If `transform` is not a transform.
+    ValueError
+        If the reference grid or the transform's time labels are invalid.
+    """
+    if not isinstance(transform, Transform):
+        raise TypeError("transform must be a voxreg Transform.")
+    validate_registration_geometry(reference)
+    if reference.dims != VOXEL_DIMS:
+        raise ValueError("reference must be spatial VoxelData without time.")
+    from voxreg.lazy import has_lazy_data, sample_displacement_lazy
+
+    arrays = flatten_transform(transform)[1]
+    if has_lazy_data(*arrays):
+        return sample_displacement_lazy(transform, reference, device)
+    values = compute_displacement_values(
+        transform,
+        position_to_world(reference),
+        tuple(reference.sizes[d] for d in VOXEL_DIMS),
+        resolve_device(device),
+    )
+    return label_displacement(values, reference, get_time_coordinate(arrays))
+
+
 def validate_resampling_metadata(
     moving: xr.DataArray,
     reference: xr.DataArray,
-    transforms: npt.ArrayLike | xr.DataArray,
+    transforms: Transform | npt.ArrayLike | xr.DataArray,
     interpolation: Interpolation,
     batch_size: int | None,
 ) -> None:
@@ -167,8 +413,8 @@ def validate_resampling_metadata(
     ----------
     moving, reference : xarray.DataArray
         Spatial data or recording and spatial reference geometry.
-    transforms : array-like or xarray.DataArray
-        Shared or per-frame matrices or labelled displacement fields.
+    transforms : Transform or array-like or xarray.DataArray
+        Shared or per-frame transforms, matrices or labelled displacement fields.
     interpolation : {"linear", "nearest", "bspline"}
         Final image interpolation.
     batch_size : int, optional
@@ -200,6 +446,15 @@ def validate_resampling_metadata(
         raise TypeError("moving must have real integer or floating-point intensities.")
     if moving.dtype == np.bool_ and interpolation != "nearest":
         raise ValueError("Boolean images require nearest interpolation.")
+    if isinstance(transforms, Transform):
+        time = get_time_coordinate(flatten_transform(transforms)[1])
+        if (
+            time is not None
+            and "time" in moving.dims
+            and not moving.get_index("time").equals(time.to_index())
+        ):
+            raise ValueError("moving and transforms time labels must match exactly.")
+        return
     if (
         isinstance(transforms, xr.DataArray)
         and "time" in transforms.dims
@@ -245,12 +500,9 @@ def validate_resampling_metadata(
                 raise ValueError(
                     "Displacement field must match the reference grid exactly."
                 )
-            if (
-                transforms.attrs.get("representation") != "displacement"
-                or "spatial_units" not in transforms.attrs
-            ):
+            if "spatial_units" not in transforms.attrs:
                 raise ValueError(
-                    "Fields must declare representation='displacement' and physical spatial_units (for example mm)."
+                    "Fields must declare physical spatial_units (for example mm)."
                 )
             if "units" in transforms.attrs and length_scale_to_mm(
                 transforms.attrs["units"]
@@ -291,7 +543,7 @@ def validate_resampling_metadata(
 def resample(
     moving: xr.DataArray,
     reference: xr.DataArray,
-    transforms: npt.ArrayLike | xr.DataArray,
+    transforms: Transform | npt.ArrayLike | xr.DataArray,
     *,
     interpolation: Interpolation = "linear",
     device: Literal["auto", "cpu", "cuda"] = "auto",
@@ -309,9 +561,12 @@ def resample(
         Spatial VoxelData defining the output lattice; its intensities are unused.
         Input world units may differ; geometry is converted to mm internally.
         Outputs retain this reference grid's native coordinates and length unit.
-    transforms : array-like or xarray.DataArray
-        World z/y/x homogeneous pull matrix (4, 4), per-frame matrices (N, 4, 4),
-        or a world displacement DataArray. Bare matrices use mm. Labelled
+    transforms : Transform or array-like or xarray.DataArray
+        Reference-world-to-moving-world pull, such as `result.vr.forward`.
+        Transforms other than `Affine` are first evaluated on the reference grid
+        with `sample_displacement`. Also accepts a world z/y/x homogeneous pull
+        matrix (4, 4), per-frame matrices (N, 4, 4), or a world displacement
+        DataArray. Bare matrices use mm. Labelled
         matrices use spatial_units (default mm); field components must declare
         spatial_units. VoxelData length units are converted to mm. Field lattice
         units are independent of component units. Fields must match the physical
@@ -360,6 +615,10 @@ def resample(
         Also raised when cubic overshoot cannot be represented finitely in the
         moving image's floating-point dtype.
     """
+    if isinstance(transforms, Affine):
+        transforms = transforms.matrix
+    # Other transforms are evaluated per frame batch, never for a whole recording.
+    composite = transforms if isinstance(transforms, Transform) else None
     validate_resampling_metadata(
         moving, reference, transforms, interpolation, batch_size
     )
@@ -372,7 +631,8 @@ def resample(
             *VOXEL_DIMS,
             "world_component",
         )
-    if has_lazy_data(moving, transforms):
+    arrays = [transforms] if composite is None else flatten_transform(composite)[1]
+    if has_lazy_data(moving, *arrays):
         return resample_lazy(
             moving, reference, transforms, interpolation, device, batch_size
         )
@@ -386,37 +646,49 @@ def resample(
         raise ValueError("moving integers must lie within [-2**53, 2**53].")
 
     labeled = isinstance(transforms, xr.DataArray)
-    field = labeled and "world_component" in transforms.dims
-    values = np.asarray(transforms)
-    if values.dtype.kind not in "iuf" or not np.isfinite(values).all():
-        raise ValueError("transforms must contain finite real numeric values.")
-    if field:
-        assert isinstance(transforms, xr.DataArray)
-        scale = length_scale_to_mm(transforms.attrs["spatial_units"])
-        if scale != 1:
-            with np.errstate(over="ignore", invalid="ignore"):
-                values = np.asarray(values, dtype=np.float64) * scale
-            if not np.isfinite(values).all():
-                raise ValueError(
-                    "Displacements must remain finite when converted to mm."
-                )
-        count = transforms.sizes.get("time", 1)
-        shared = "time" not in transforms.dims
+    field = composite is not None or (labeled and "world_component" in transforms.dims)
+    time_labels = (
+        None
+        if composite is None
+        else get_time_coordinate(flatten_transform(composite)[1])
+    )
+    if composite is not None:
+        values = None
+        shared = time_labels is None
+        count = 1 if time_labels is None else len(time_labels)
     else:
-        shared = values.ndim == 2
-        count = 1 if shared else len(values) if values.ndim == 3 else 0
-        if count < 1:
-            raise ValueError(
-                "Expected nonempty transform matrices shaped (4, 4) or (N, 4, 4)."
-            )
-        values = validate_matrices(transforms, count)
-        if np.any(np.linalg.matrix_rank(values[:, :3, :3]) != 3):
-            raise ValueError("Transform matrices must be nonsingular.")
+        values = np.asarray(transforms)
+        if values.dtype.kind not in "iuf" or not np.isfinite(values).all():
+            raise ValueError("transforms must contain finite real numeric values.")
+        if field:
+            assert isinstance(transforms, xr.DataArray)
+            scale = length_scale_to_mm(transforms.attrs["spatial_units"])
+            if scale != 1:
+                with np.errstate(over="ignore", invalid="ignore"):
+                    values = np.asarray(values, dtype=np.float64) * scale
+                if not np.isfinite(values).all():
+                    raise ValueError(
+                        "Displacements must remain finite when converted to mm."
+                    )
+            count = transforms.sizes.get("time", 1)
+            shared = "time" not in transforms.dims
+        else:
+            shared = values.ndim == 2
+            count = 1 if shared else len(values) if values.ndim == 3 else 0
+            if count < 1:
+                raise ValueError(
+                    "Expected nonempty transform matrices shaped (4, 4) or (N, 4, 4)."
+                )
+            values = validate_matrices(transforms, count)
+            if np.any(np.linalg.matrix_rank(values[:, :3, :3]) != 3):
+                raise ValueError("Transform matrices must be nonsingular.")
 
     spatial = "time" not in moving.dims and shared
     if "time" not in moving.dims:
         time = (
-            transforms.time
+            time_labels
+            if time_labels is not None
+            else transforms.time
             if labeled and "time" in transforms.dims
             else np.arange(count)
         )
@@ -455,17 +727,36 @@ def resample(
     )
     dtype = select_resampling_dtype(moving.dtype, interpolation)
     outputs, masks = [], []
+    shared_displacement = None
+    if composite is not None and shared:
+        shared_displacement = _evaluate_batch_displacement(
+            composite, target_affine, shape, device
+        )[0]
     for first in range(0, frames, batch_size):
         last = min(first + batch_size, frames)
-        if shared:
-            selected = values if field else values[:1]
-        else:
-            selected = values[first:last]
+        selected = None
+        if values is not None:
+            selected = (
+                (values if field else values[:1]) if shared else values[first:last]
+            )
         if field:
-            # PyTorch cannot read a NumPy view with a reversed axis.
-            if min(selected.strides) < 0:
-                selected = selected.copy()
-            displacement = torch.tensor(selected, device=device, dtype=torch.float64)
+            if shared_displacement is not None:
+                displacement = shared_displacement
+            elif composite is not None:
+                displacement = _evaluate_batch_displacement(
+                    composite.isel(time=slice(first, last)),
+                    target_affine,
+                    shape,
+                    device,
+                )
+            else:
+                assert selected is not None
+                # PyTorch cannot read a NumPy view with a reversed axis.
+                if min(selected.strides) < 0:
+                    selected = selected.copy()
+                displacement = torch.tensor(
+                    selected, device=device, dtype=torch.float64
+                )
             offset = torch.tensor(
                 target_affine[:3, 3] - source_affine[:3, 3], device=device
             )
@@ -482,6 +773,7 @@ def resample(
             if shared:
                 query = query.unsqueeze(0).expand(last - first, *shape, 3)
         else:
+            assert selected is not None
             matrices = torch.tensor(selected, device=device)
             # Cancel the largest opposing terms first so a small shift or origin survives.
             low, middle, high = np.sort(

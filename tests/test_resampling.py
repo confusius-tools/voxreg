@@ -5,6 +5,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 import xarray as xr
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from voxeldata import create_voxeldata
 
@@ -28,9 +29,7 @@ def test_exported_forward_matches_registration(
     )
     assert "forward" in fitted
     assert "inverse" in fitted
-    actual, valid = resample(
-        moving, fixed, fitted["forward"].to_dataset()["transform"], device=device
-    )
+    actual, valid = resample(moving, fixed, get_transform_array(fitted), device=device)
     np.testing.assert_allclose(
         actual, fitted["images"].to_dataset()["registered"], rtol=2e-6, atol=2e-6
     )
@@ -78,7 +77,7 @@ def test_nearest_ties_on_half_voxel_offset_grid(device, model, planar):
     replayed, _ = resample(
         moving,
         fixed,
-        fitted["forward"].to_dataset()["transform"],
+        get_transform_array(fitted),
         interpolation="nearest",
         device=device,
     )
@@ -104,9 +103,7 @@ def test_exported_inverse_replays_known_pull(
         device=device,
         progress=False,
     )
-    reverse, reverse_valid = resample(
-        fixed, moving, fitted["inverse"].to_dataset()["transform"], device=device
-    )
+    reverse, reverse_valid = resample(fixed, moving, fitted.vr.inverse, device=device)
     mapping = (
         np.linalg.inv(position_to_world(fixed))
         @ np.linalg.inv(truth)
@@ -156,7 +153,7 @@ def test_replay_at_sample_center_boundaries(device, depth, model, interpolation)
     replay, valid = resample(
         moving,
         moving,
-        fitted["forward/transform"],
+        get_transform_array(fitted),
         interpolation=interpolation,
         device=device,
     )
@@ -259,7 +256,7 @@ def test_dense_field_broadcast_and_validation(linear_pair_factory, device):
     actual, valid = resample(
         series,
         fixed,
-        fitted["forward"].to_dataset()["transform"],
+        get_transform_array(fitted),
         batch_size=1,
         device=device,
     )
@@ -269,7 +266,7 @@ def test_dense_field_broadcast_and_validation(linear_pair_factory, device):
     xr.testing.assert_identical(
         valid.rename("valid"), fitted["images"].to_dataset()["valid"]
     )
-    spatial_field = fitted["forward"].to_dataset()["transform"].isel(time=0, drop=True)
+    spatial_field = get_transform_array(fitted).isel(time=0, drop=True)
     a, _ = resample(series, fixed, spatial_field, device=device)
     b, _ = resample(
         series,
@@ -278,9 +275,7 @@ def test_dense_field_broadcast_and_validation(linear_pair_factory, device):
         device=device,
     )
     xr.testing.assert_allclose(a, b, rtol=1e-14, atol=1e-14)
-    reverse, _ = resample(
-        fixed, moving, fitted["inverse"].to_dataset()["transform"], device=device
-    )
+    reverse, _ = resample(fixed, moving, fitted.vr.inverse, device=device)
     np.testing.assert_array_equal(reverse.time, series.time)
     with pytest.raises(ValueError, match="reference grid"):
         resample(moving, fixed.isel(i=slice(1, None)), spatial_field)
@@ -304,7 +299,7 @@ def test_reversed_syn_field_matches_flipped_output(linear_pair_factory, device, 
         device=device,
         progress=False,
     )
-    field = fitted["forward"].to_dataset()["transform"]
+    field = get_transform_array(fitted)
     if shared:
         field = field.isel(time=0, drop=True)
     expected, valid = resample(series, fixed, field, batch_size=1, device=device)
@@ -442,7 +437,7 @@ def test_mixed_support_matches_registration_and_scipy(
     actual, valid = resample(
         moving,
         reference,
-        fitted["forward"].to_dataset()["transform"],
+        get_transform_array(fitted),
         interpolation=interpolation,
         device=device,
     )

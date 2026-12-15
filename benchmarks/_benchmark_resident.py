@@ -7,7 +7,7 @@ from _benchmark_data import SHAPES, _grid, _run_fireants, _write_json, make_data
 from _benchmark_metrics import _linear_rms, _point_rms
 from _benchmark_resample_io import _digest
 
-from voxreg import position_to_world, register
+from voxreg import position_to_world, register, sample_displacement
 
 
 def _prepare_inputs(config_path):
@@ -128,13 +128,17 @@ def run_registration(moving, fixed, amplitudes, config, accuracy):
         }
         errors = None
         if accuracy:
-            transforms = result["forward"].to_dataset()["transform"]
             if model != "syn":
+                transforms = result.vr.forward.matrix
                 errors = _linear_rms(
                     transforms.values.reshape(-1, 4, 4), amplitudes, model, shape
                 )
             else:
                 points = _grid(shape)
+                grid = result["images"].to_dataset()["registered"]
+                if "time" in grid.dims:
+                    grid = grid.isel(time=0, drop=True)
+                transforms = sample_displacement(result.vr.forward, grid, device="cpu")
                 fields = transforms.transpose(..., "world_component").values.reshape(
                     len(amplitudes), -1, 3
                 )

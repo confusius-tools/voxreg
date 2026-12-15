@@ -6,6 +6,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from voxeldata import assign_index, create_voxeldata
 
@@ -265,8 +266,8 @@ def test_cubic_registration_preserves_fitting_and_matches_exported_pull(
     assert "forward" in baseline and "forward" in cubic
     assert (
         max_pull_difference(
-            cubic["forward"].to_dataset()["transform"],
-            baseline["forward"].to_dataset()["transform"],
+            get_transform_array(cubic),
+            get_transform_array(baseline),
             fixed,
         )
         < 0.001
@@ -288,7 +289,7 @@ def test_cubic_registration_preserves_fitting_and_matches_exported_pull(
     actual, valid = resample(
         moving,
         fixed,
-        cubic["forward"].to_dataset()["transform"],
+        get_transform_array(cubic),
         interpolation="bspline",
         device=device,
     )

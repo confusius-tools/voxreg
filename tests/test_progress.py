@@ -134,7 +134,7 @@ def test_batch_progress_is_silent_and_preserves_results(
     for field in [
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ]:
         xr.testing.assert_equal(reported[field], baseline[field])
@@ -252,7 +252,7 @@ def test_default_rich_progress_preserves_results_and_syncs(
     for field in [
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ]:
         xr.testing.assert_equal(reported[field], quiet[field])
@@ -303,7 +303,7 @@ def test_spatial_pair_progress_is_auto_quiet(shape, mode, rich_bars):
     for name in [
         "images/registered",
         "images/valid",
-        "forward/transform",
+        "forward",
         "diagnostics",
     ]:
         xr.testing.assert_equal(result[name], quiet[name])

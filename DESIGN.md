@@ -51,10 +51,17 @@ coordinate offset and stride. It is not necessarily the stored voxel-to-world
 affine; `voxreg.position_to_world(data)` supplies this map. Identity world motion
 can therefore resample unequal grids without estimating geometry as motion.
 
-Opt-in `forward/transform` and `inverse/transform` result groups expose both
-directions for all models. `voxreg.resample` applies either complete pull to original intensities
-on CPU/CUDA without fitting. Dense fields must match the reference lattice;
-linear matrices can be applied on any supported reference lattice.
+Opt-in `forward` and `inverse` result groups store both directions for all
+models as transform subtrees: each node names its type in `attrs["transform"]`,
+affine nodes hold `matrix`, displacement nodes hold `displacement`, and
+composite nodes hold members `0`, `1`, ... in ITK order (last applied first).
+`result.vr.forward`/`inverse` rebuild `Affine`, `DisplacementField` and
+`Composite` objects. `voxreg.resample` applies any of them to original
+intensities on CPU/CUDA without fitting: matrices directly, other transforms
+after `voxreg.sample_displacement` evaluates them on the reference lattice, one
+task per time chunk for lazy transforms. Fields are interpolated linearly and
+contribute zero displacement beyond half a voxel outside their lattice, as in
+ITK.
 
 ## Models
 
@@ -455,14 +462,15 @@ precision, optimizers, masks, convergence or output conventions.
 | Module | Responsibility |
 | --- | --- |
 | [geometry.py](src/voxreg/geometry.py) | VoxelData validation and array-position geometry |
-| [transforms.py](src/voxreg/transforms.py) | Linear parameterization, scaling and seed constraints |
-| [resampling.py](src/voxreg/resampling.py) | Offline world-pull application on CPU/CUDA |
+| [parameterization.py](src/voxreg/parameterization.py) | Linear parameterization, scaling and seed constraints |
+| [transforms.py](src/voxreg/transforms.py) | `Affine`, `DisplacementField` and `Composite` types and their result-subtree storage |
+| [resampling.py](src/voxreg/resampling.py) | Offline world-pull application and transform evaluation on CPU/CUDA |
 | [lazy.py](src/voxreg/lazy.py) | Shared bounded Dask tasks, diagnostic projections and execution limits |
 | [interpolation.py](src/voxreg/interpolation.py) | Final-image cubic coefficients, evaluation and dtype restoration |
 | [sampling.py](src/voxreg/sampling.py) | Physical pull sampling and matrix conversion |
 | [registration.py](src/voxreg/registration.py) | Public API, validation, preparation and single-model/stage dispatch |
 | [preparation.py](src/voxreg/preparation.py) | Shared settings, prepared native inputs, intensity conditioning and batch policy |
-| [results.py](src/voxreg/results.py) | Registration results, shared status labels and native-grid output assembly |
+| [results.py](src/voxreg/results.py) | Registration results, the `.vr` result accessor, shared status labels and native-grid output assembly |
 | [linear.py](src/voxreg/linear.py) | Translation/rigid/affine optimizer, pyramid refinement and output diagnostics |
 | [fields.py](src/voxreg/fields.py) | Field interpolation, composition, smoothing, inversion and Jacobians |
 | [syn.py](src/voxreg/syn.py) | Symmetric field fitting and dense outputs |
@@ -474,8 +482,8 @@ precision, optimizers, masks, convergence or output conventions.
 | [progress.py](src/voxreg/progress.py) | Rich frame progress bars for eager calls and local Dask graphs |
 | [storage.py](src/voxreg/storage.py) | `bounded_threads` scheduler limiting read-ahead during local writes |
 
-No backend registry, public precision/compiler switch or transform-object
-framework is needed. [Tests](tests/) own mathematical contracts;
+No backend registry or public precision/compiler switch is needed; the transform
+types form a closed set that evaluation dispatches on. [Tests](tests/) own mathematical contracts;
 [BENCHMARK.md](BENCHMARK.md) owns measurement policy. The long milestone
 narratives and research reports remain in Git history: see the pre-cleanup
 [design](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/DESIGN.md),

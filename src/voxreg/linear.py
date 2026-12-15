@@ -17,6 +17,11 @@ from voxreg.masks import (
     get_mask_source,
 )
 from voxreg.metrics import Metric, compute_global_ncc
+from voxreg.parameterization import (
+    build_linear_diagnostics,
+    check_affine_parameters,
+    configure_transform,
+)
 from voxreg.preparation import PreparedRegistration
 from voxreg.progress import progress_bar
 from voxreg.results import (
@@ -37,11 +42,7 @@ from voxreg.sampling import (
     select_frame_grid,
     select_grid_frames,
 )
-from voxreg.transforms import (
-    build_linear_diagnostics,
-    check_affine_parameters,
-    configure_transform,
-)
+from voxreg.transforms import Affine, label_matrices
 
 
 class _MetricOptions(TypedDict, total=False):
@@ -828,25 +829,13 @@ def run_linear(
     if fit_only:
         assert matrices is not None
         return LinearFit(matrices, diagnostics, plane.center.copy())
-    axes = ["z", "y", "x", "1"]
-    transforms = (
-        xr.DataArray(
-            matrices,
-            dims=("time", "world_out", "world_in"),
-            coords={"time": moving.time, "world_out": axes, "world_in": axes},
-            attrs={
-                "convention": "fixed-world-to-moving-world pull",
-                "spatial_units": "mm",
-            },
-        )
-        if return_transforms
-        else None
-    )
-    inverse_transforms = None
-    if transforms is not None:
+    transforms = inverse_transforms = None
+    if return_transforms:
         assert matrices is not None
-        inverse_transforms = transforms.copy(data=np.linalg.inv(matrices))
-        inverse_transforms.attrs["convention"] = "moving-world-to-fixed-world pull"
+        transforms = Affine(label_matrices(matrices, moving.time))
+        inverse_transforms = Affine(
+            label_matrices(np.linalg.inv(matrices), moving.time)
+        )
     template = build_output_template(moving, fixed, same_grid)
     return build_result(
         template,

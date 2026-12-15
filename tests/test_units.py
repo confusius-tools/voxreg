@@ -6,6 +6,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference, sample_mixed
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from voxeldata import assign_index
 
 from voxreg import position_to_world, register, resample
@@ -67,8 +68,8 @@ def test_registration_mixed_units_masks_and_pyramids(
     assert "forward" in baseline and "forward" in result
     assert (
         max_pull_difference(
-            result["forward"].to_dataset()["transform"],
-            baseline["forward"].to_dataset()["transform"],
+            get_transform_array(result),
+            get_transform_array(baseline),
             fixed,
         )
         < 0.001
@@ -98,10 +99,8 @@ def test_registration_mixed_units_masks_and_pyramids(
     ):
         assert output.coords["z"].attrs["units"] == "m"
         assert output.xindexes["z"].equals(native_fixed.xindexes["z"])
-    assert result["forward"].to_dataset()["transform"].attrs["spatial_units"] == "mm"
-    sampled, valid = resample(
-        native_moving, native_fixed, result["forward"].to_dataset()["transform"]
-    )
+    assert get_transform_array(result).attrs["spatial_units"] == "mm"
+    sampled, valid = resample(native_moving, native_fixed, get_transform_array(result))
     assert_allclose(
         result["images"].to_dataset()["registered"], sampled, rtol=0, atol=2e-6
     )
@@ -141,8 +140,8 @@ def test_labelled_matrix_units_seed_and_resampling(linear_pair_factory, planar, 
         assert "forward" in baseline and "forward" in result
         assert (
             max_pull_difference(
-                result["forward"].to_dataset()["transform"],
-                baseline["forward"].to_dataset()["transform"],
+                get_transform_array(result),
+                get_transform_array(baseline),
                 fixed,
             )
             < 0.001
@@ -217,8 +216,8 @@ def test_unit_conversion_preserves_large_origin_fit(linear_pair_factory, planar)
     assert "forward" in baseline and "forward" in native
     assert (
         max_pull_difference(
-            native["forward"].to_dataset()["transform"],
-            baseline["forward"].to_dataset()["transform"],
+            get_transform_array(native),
+            get_transform_array(baseline),
             fixed,
         )
         < 0.001

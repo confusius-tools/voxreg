@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 import numpy as np
 import xarray as xr
+from result_transforms import get_transform_array
 
 from voxreg import position_to_world, register
 
@@ -52,7 +53,7 @@ def compare(
             progress=False,
         )
         assert "forward" in result
-        matrices = result["forward"].to_dataset()["transform"].values
+        matrices = get_transform_array(result).values
         np.testing.assert_array_equal(matrices[0], np.eye(4))
         sampled[name], valid = example.sample_matrices(db, matrices, affine)
         common &= valid

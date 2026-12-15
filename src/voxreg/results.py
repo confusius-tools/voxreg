@@ -8,7 +8,8 @@ import numpy as np
 import numpy.typing as npt
 import torch
 import xarray as xr
-from voxeldata import canonicalize_voxeldata
+
+from voxreg.transforms import Transform, build_transform_nodes, read_transform
 
 STATUS_LABELS: npt.NDArray[np.str_] = np.array(
     [
@@ -28,9 +29,9 @@ STATUS_LABELS: npt.NDArray[np.str_] = np.array(
 def assemble_result_tree(
     registered: xr.DataArray,
     valid: xr.DataArray,
-    forward: xr.DataArray | None,
+    forward: Transform | None,
     diagnostics: xr.Dataset,
-    inverse: xr.DataArray | None = None,
+    inverse: Transform | None = None,
     stages: tuple[xr.Dataset, ...] | None = None,
 ) -> xr.DataTree:
     """Assemble node-local registration outputs into one saveable tree.
@@ -41,12 +42,12 @@ def assemble_result_tree(
         Original intensities resampled on the fixed grid, retaining moving dtype.
     valid : xarray.DataArray
         Boolean VoxelData support mask on the registered image grid.
-    forward : xarray.DataArray, optional
-        Fixed-world-to-moving-world pull matrix or displacement in mm.
+    forward : Transform, optional
+        Fixed-world-to-moving-world pull.
     diagnostics : xarray.Dataset
         Summary fitting and execution diagnostics.
-    inverse : xarray.DataArray, optional
-        Moving-world-to-fixed-world pull on the original moving grid.
+    inverse : Transform, optional
+        Moving-world-to-fixed-world pull.
     stages : tuple of xarray.Dataset, optional
         Independent stage diagnostics in execution order.
 
@@ -54,20 +55,25 @@ def assemble_result_tree(
     -------
     xarray.DataTree
         Images at `images/registered` and `images/valid`, summary at
-        `diagnostics`, optional maps at `forward/transform` and
-        `inverse/transform`, and optional stage diagnostics at `stages/0`, etc.
-        All spatial coordinates are local to leaf nodes. Lazy outputs retain
-        shared task identities for a single `voxeldata.save` write.
+        `diagnostics`, optional transform subtrees at `forward` and `inverse`
+        (read them with `result.vr.forward` and `result.vr.inverse`), and
+        optional stage diagnostics at `stages/0`, etc. All spatial coordinates
+        are local to leaf nodes. Lazy outputs retain shared task identities for
+        a single `voxeldata.save` write.
     """
     nodes = {
         "/images": xr.Dataset({"registered": registered, "valid": valid}),
         "/diagnostics": diagnostics,
     }
+    conventions = {
+        "forward": "fixed-world-to-moving-world pull",
+        "inverse": "moving-world-to-fixed-world pull",
+    }
     for name, transform in (("forward", forward), ("inverse", inverse)):
         if transform is not None:
-            if "world_component" in transform.dims:
-                transform = canonicalize_voxeldata(transform)
-            nodes[f"/{name}"] = transform.to_dataset(name="transform")
+            transform_nodes = build_transform_nodes(transform, f"/{name}")
+            transform_nodes[f"/{name}"].attrs["convention"] = conventions[name]
+            nodes.update(transform_nodes)
     if stages is not None:
         nodes.update({f"/stages/{index}": data for index, data in enumerate(stages)})
     # Input storage encodings (dtype, scale, chunks) describe the source files, not
@@ -76,6 +82,73 @@ def assemble_result_tree(
     return xr.DataTree.from_dict(
         {path: node.drop_encoding() for path, node in nodes.items()}
     )
+
+
+@xr.register_datatree_accessor("vr")
+class RegistrationAccessor:
+    """Read transforms from a `register` result tree as `result.vr`.
+
+    Parameters
+    ----------
+    tree : xarray.DataTree
+        Registration result, fresh or loaded with `voxeldata.load_tree`.
+    """
+
+    def __init__(self, tree: xr.DataTree) -> None:
+        self._tree = tree
+
+    def _read(self, name: str) -> Transform:
+        """Read one transform subtree.
+
+        Parameters
+        ----------
+        name : str
+            Subtree name, `forward` or `inverse`.
+
+        Returns
+        -------
+        Transform
+            Stored transform.
+
+        Raises
+        ------
+        ValueError
+            If the tree has no such transform.
+        """
+        if name not in self._tree.children:
+            raise ValueError(
+                f"The result has no {name} transform; register with "
+                "return_transforms=True."
+            )
+        return read_transform(self._tree.children[name])
+
+    @property
+    def forward(self) -> Transform:
+        """Fixed-world-to-moving-world pull.
+
+        Resample moving images onto the fixed grid with
+        `voxreg.resample(moving, fixed, result.vr.forward)`.
+
+        Returns
+        -------
+        Transform
+            An `Affine` for linear models, a `Composite` for SyN.
+        """
+        return self._read("forward")
+
+    @property
+    def inverse(self) -> Transform:
+        """Moving-world-to-fixed-world pull.
+
+        Resample fixed images onto the moving grid with
+        `voxreg.resample(fixed, moving, result.vr.inverse)`.
+
+        Returns
+        -------
+        Transform
+            An `Affine` for linear models, a `Composite` for SyN.
+        """
+        return self._read("inverse")
 
 
 @dataclass(frozen=True)
@@ -184,9 +257,9 @@ def build_result(
     template: xr.DataArray,
     values: npt.NDArray,
     validity: npt.NDArray[np.bool_],
-    forward: xr.DataArray | None,
+    forward: Transform | None,
     diagnostics: xr.Dataset,
-    inverse: xr.DataArray | None,
+    inverse: Transform | None,
     spatial_input: bool,
 ) -> xr.DataTree:
     """Package native outputs, removing synthetic time for spatial pairs.
@@ -199,12 +272,12 @@ def build_result(
         Original intensities resampled on the fixed grid.
     validity : numpy.ndarray
         Boolean support of each output sample.
-    forward : xarray.DataArray, optional
-        Complete forward world pulls.
+    forward : Transform, optional
+        Forward world pulls.
     diagnostics : xarray.Dataset
         Per-frame fitting and output diagnostics.
-    inverse : xarray.DataArray, optional
-        Complete inverse world pulls.
+    inverse : Transform, optional
+        Inverse world pulls.
     spatial_input : bool
         Whether the original moving input had no time dimension.
 
@@ -221,6 +294,6 @@ def build_result(
         registered = registered.isel(time=0, drop=True)
         valid = valid.isel(time=0, drop=True)
         diagnostics = diagnostics.isel(time=0, drop=True)
-        forward = None if forward is None else forward.isel(time=0, drop=True)
-        inverse = None if inverse is None else inverse.isel(time=0, drop=True)
+        forward = None if forward is None else forward.isel(time=0)
+        inverse = None if inverse is None else inverse.isel(time=0)
     return assemble_result_tree(registered, valid, forward, diagnostics, inverse)

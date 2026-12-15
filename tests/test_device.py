@@ -7,6 +7,7 @@ import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from oracles import max_pull_difference
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import register, resample
 
@@ -29,8 +30,8 @@ def test_registration_inside_no_grad(linear_pair_factory, device, transform):
 
     assert actual["diagnostics/n_iterations"].item() == 3
     for path in (
-        "forward/transform",
-        "inverse/transform",
+        "forward",
+        "inverse",
         "images/registered",
         "diagnostics/objective",
     ):
@@ -82,16 +83,16 @@ def test_auto_registration_matches_explicit_device(
     assert "inverse" in auto and "inverse" in explicit
     assert (
         max_pull_difference(
-            auto["forward"].to_dataset()["transform"],
-            explicit["forward"].to_dataset()["transform"],
+            get_transform_array(auto),
+            get_transform_array(explicit),
             fixed,
         )
         < 0.001
     )
     assert (
         max_pull_difference(
-            auto["inverse"].to_dataset()["transform"],
-            explicit["inverse"].to_dataset()["transform"],
+            get_transform_array(auto, "inverse", moving),
+            get_transform_array(explicit, "inverse", moving),
             moving,
         )
         < 0.001

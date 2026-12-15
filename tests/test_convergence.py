@@ -9,6 +9,7 @@ import pytest
 import torch
 import xarray as xr
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import register
 from voxreg.convergence import WindowConvergence
@@ -104,8 +105,8 @@ def test_stops_before_next_update_and_disabled_window_reaches_limit(
         limited["diagnostics"].to_dataset().status[1:], "max_iterations"
     )
     np.testing.assert_array_equal(
-        stopped["forward"].to_dataset()["transform"],
-        limited["forward"].to_dataset()["transform"],
+        get_transform_array(stopped),
+        get_transform_array(limited),
     )
 
 
@@ -171,8 +172,8 @@ def test_terminal_check_preserves_frozen_full_budget_results(
         atol=1e-5,
     )
     xr.testing.assert_allclose(
-        stopped["forward/transform"],
-        full_budget["forward/transform"],
+        get_transform_array(stopped),
+        get_transform_array(full_budget),
         rtol=0,
         atol=1e-6,
     )

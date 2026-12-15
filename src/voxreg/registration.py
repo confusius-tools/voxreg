@@ -23,6 +23,11 @@ from voxreg.masks import (
     validate_masks,
 )
 from voxreg.metrics import Metric, validate_metric
+from voxreg.parameterization import (
+    configure_transform,
+    validate_initial_transform_metadata,
+    validate_matrices,
+)
 from voxreg.preparation import (
     IntensityScaling,
     PreparedRegistration,
@@ -42,9 +47,47 @@ from voxreg.sampling import (
 )
 from voxreg.stages import Stage
 from voxreg.transforms import (
-    configure_transform,
-    validate_initial_transform_metadata,
+    Affine,
+    Composite,
+    Transform,
+    get_time_coordinate,
+    label_matrices,
 )
+
+
+def _fold_affines(transform: Transform) -> xr.DataArray:
+    """Fold an affine or an all-affine composite into one matrix stack.
+
+    Parameters
+    ----------
+    transform : Transform
+        Initial fixed-world-to-moving-world pull.
+
+    Returns
+    -------
+    xarray.DataArray
+        Millimetre matrices, per frame when any member is.
+
+    Raises
+    ------
+    TypeError
+        If the transform has a nonlinear member.
+    """
+    if isinstance(transform, Affine):
+        return transform.matrix
+    members = transform.transforms if isinstance(transform, Composite) else ()
+    if not members or not all(isinstance(m, Affine) for m in members):
+        raise TypeError(
+            "initial_transform must be an Affine or a Composite of Affines; "
+            "nonlinear initial transforms are not supported."
+        )
+    matrices = [m.matrix for m in members if isinstance(m, Affine)]
+    time = get_time_coordinate(matrices)
+    count = 1 if time is None else len(time)
+    folded = np.broadcast_to(np.eye(4), (count, 4, 4))
+    for matrix in matrices:
+        folded = folded @ validate_matrices(matrix, count)
+    return label_matrices(folded if time is not None else folded[0], time)
 
 
 def register(
@@ -56,7 +99,7 @@ def register(
     | Sequence[str | Stage] = "rigid",
     fixed_mask: xr.DataArray | None = None,
     moving_mask: xr.DataArray | None = None,
-    initial_transform: npt.ArrayLike | xr.DataArray | None = None,
+    initial_transform: Transform | npt.ArrayLike | xr.DataArray | None = None,
     initialization: Literal["center_geometry", "center_moments", "align_planes"]
     | npt.ArrayLike
     | xr.DataArray
@@ -113,9 +156,10 @@ def register(
         SyN uses two smoothed compositive midpoint-to-image fields, with
         configurable local NCC and Gaussian field smoothing.
         It supports two k=1 planes or two volumes, not mixed-dimensional
-        deformation. Its complete forward/inverse outputs are dense displacements,
-        not matrices. Working fields use float32; physical geometry, final
-        inversion and exported displacements retain float64.
+        deformation. Its forward/inverse outputs are composites of the affine
+        seed and a residual displacement field on the fixed grid. Working fields
+        use float32; physical geometry, final inversion and exported
+        displacements retain float64.
         A nonempty sequence runs increasing-complexity stages (translation,
         rigid, affine, syn), skipping models as needed. Repeated or reversed
         stages are rejected; SyN must be last. Stage specifications override
@@ -133,14 +177,17 @@ def register(
         space at each level without Gaussian smoothing. Image interpolation,
         intensity scaling and image-pyramid smoothing retain their usual rules;
         image values outside an ROI can influence interpolation near its boundary.
-    initial_transform : array-like or xarray.DataArray, optional
+    initial_transform : Transform or array-like or xarray.DataArray, optional
         Model-compatible fixed-world-to-moving-world pull matrix in world z/y/x,
-        with translations in mm for bare arrays. Labelled spatial_units may
+        such as a previous linear fit's `result.vr.forward`. Composites must
+        contain only affines and are folded into one matrix per frame. Bare
+        arrays use translations in mm. Labelled spatial_units may
         declare any supported length unit; translations are converted to mm.
         Shape (4, 4) broadcasts to all frames;
         (N, 4, 4) follows moving frame order. SyN accepts an orientation-preserving
-        affine seed as its global prealignment; the dense result includes that
-        seed. Dense restart seeds are not supported. Labeled arrays must use
+        affine seed as its global prealignment, held fixed while the residual
+        field is fitted; the result composite keeps it as its affine member.
+        Nonlinear seeds are not supported. Labeled arrays must use
         (time, world_out, world_in) or (world_out, world_in); supplied axis/time
         labels must match. Copied, never modified, like ITK InitialTransform
         with InPlaceOff: initializes the optimized linear transform, not a frozen
@@ -218,15 +265,16 @@ def register(
         points keep the existing frame-minimum fill and support mask. Nearest
         is suitable for labels, not automatically for integer intensities.
     return_transforms : bool, default: False
-        Whether to return forward/inverse linear matrices or complete SyN
-        displacement fields as the `forward` and `inverse` result groups, which are
-        otherwise absent; fitting, resampling and diagnostics are unchanged. Dense
-        fields are not exported or accumulated.
-        Warning: on equal fixed/moving grids, the two float64, three-component
-        SyN fields require 12x the uncompressed image storage of a float32 recording
-        (48 bytes per voxel versus 4), plus temporary assembly memory. For example,
-        a 525 MB recording needs about 6.3 GB for fields alone. Different grid sizes
-        or input dtypes change this ratio. batch_size does not bound returned fields.
+        Whether to return the forward and inverse transforms as the `forward` and
+        `inverse` result groups, which are otherwise absent; fitting, resampling
+        and diagnostics are unchanged. Read them with `result.vr.forward` and
+        `result.vr.inverse`. Linear models return `Affine` matrices; SyN returns
+        `Composite` transforms of the affine seed and a residual
+        `DisplacementField` on the fixed grid.
+        Warning: the two float64, three-component SyN residual fields require
+        12x the uncompressed fixed-grid storage of a float32 recording (48 bytes
+        per voxel versus 4). For example, a 525 MB recording on its own grid needs
+        about 6.3 GB for fields alone. batch_size does not bound returned fields.
     batch_size : int, optional
         Maximum number of independent frames per resident optimization chunk.
         If not provided, it is chosen automatically: CPU uses up to 32 frames; CUDA uses
@@ -343,12 +391,13 @@ def register(
     -------
     xarray.DataTree
         VoxelData images at `images/registered` and `images/valid`, summary
-        diagnostics at `diagnostics`, and optional maps at `forward/transform`
-        and `inverse/transform`. Map groups are absent unless requested.
+        diagnostics at `diagnostics`, and optional transform groups at `forward`
+        and `inverse`, read with `result.vr.forward` and `result.vr.inverse`.
+        Transform groups are absent unless requested.
         Explicit pipelines retain stage diagnostics at `stages/0`, etc.
-        Spatial-only input has no synthetic time label: linear transforms are
-        (4, 4), SyN fields are (world_component, k, j, i). Inverse fields use
-        the original moving grid. Save the complete tree with `voxeldata.save`
+        Spatial-only input has no synthetic time label: linear matrices are
+        (4, 4), SyN fields are (world_component, k, j, i). Both SyN residual
+        fields use the fixed grid. Save the complete tree with `voxeldata.save`
         to share lazy fitting across all outputs without collecting them in RAM.
         Invalid frames retain their best
         valid transform, or the initial transform if no valid metric was observed.
@@ -449,6 +498,8 @@ def register(
     """
     from voxreg.lazy import has_lazy_data, register_lazy
 
+    if isinstance(initial_transform, Transform):
+        initial_transform = _fold_affines(initial_transform)
     inputs = (moving, fixed, fixed_mask, moving_mask, initial_transform, initialization)
     if (
         isinstance(moving, xr.DataArray)

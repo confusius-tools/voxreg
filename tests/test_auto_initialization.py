@@ -7,6 +7,7 @@ import pytest
 import torch
 from oracles import max_pull_difference
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 from voxeldata import create_voxeldata
@@ -93,9 +94,7 @@ def test_auto_pose_recovers_large_offset_and_matches_itk(mode, scaling, device):
     assert "forward" in r
     expected = np.eye(4)
     expected[:3, 3] = translation
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], expected, atol=3e-13, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(r), expected, atol=3e-13, rtol=0)
     np.testing.assert_allclose(
         r["diagnostics"].to_dataset().attrs["rotation_center_zyx_mm"],
         center,
@@ -177,9 +176,7 @@ def test_moments_pivot_sampling_and_scales(
     expected = np.eye(4)
     expected[:3, :3] = rotation
     expected[:3, 3] = translation - (rotation - np.eye(3)) @ center
-    np.testing.assert_allclose(
-        r["forward"].to_dataset()["transform"], expected, atol=2e-12, rtol=0
-    )
+    np.testing.assert_allclose(get_transform_array(r), expected, atol=2e-12, rtol=0)
     af = position_to_world(fixed)
     points = af @ np.vstack(
         (np.indices(fixed.shape).reshape(3, -1), np.ones((1, fixed.size)))
@@ -229,16 +226,16 @@ def test_series_reference_batch_and_fitting_scaling(recording_factory, mode, dev
     assert "forward" in serial
     if device == "cpu":
         np.testing.assert_allclose(
-            combined["forward"].to_dataset()["transform"],
-            serial["forward"].to_dataset()["transform"],
+            get_transform_array(combined),
+            get_transform_array(serial),
             atol=1e-9,
             rtol=0,
         )
     else:
         assert (
             max_pull_difference(
-                combined["forward"].to_dataset()["transform"],
-                serial["forward"].to_dataset()["transform"],
+                get_transform_array(combined),
+                get_transform_array(serial),
                 data.isel(time=0, drop=True),
             )
             < 0.01
@@ -247,9 +244,7 @@ def test_series_reference_batch_and_fitting_scaling(recording_factory, mode, dev
         combined["diagnostics"].to_dataset().n_iterations,
         serial["diagnostics"].to_dataset().n_iterations,
     )
-    np.testing.assert_array_equal(
-        combined["forward"].to_dataset()["transform"][0], np.eye(4)
-    )
+    np.testing.assert_array_equal(get_transform_array(combined)[0], np.eye(4))
     np.testing.assert_array_equal(
         combined["images"].to_dataset()["registered"][0], data[0]
     )
@@ -269,8 +264,8 @@ def test_series_reference_batch_and_fitting_scaling(recording_factory, mode, dev
             data, return_transforms=True, moving_intensity_scaling="log1p", **options
         )
     np.testing.assert_array_equal(
-        linear["forward"].to_dataset()["transform"],
-        logarithmic["forward"].to_dataset()["transform"],
+        get_transform_array(linear),
+        get_transform_array(logarithmic),
     )
     np.testing.assert_array_equal(
         linear["diagnostics"].to_dataset().attrs["rotation_center_zyx_mm"],
@@ -330,7 +325,7 @@ def test_moments_refines_rotation_fixed_budget_with_cpu_cuda_agreement(device):
         assert "forward" in r
         error = (
             np.linalg.norm(
-                ((r["forward"].to_dataset()["transform"].values - truth) @ points)[:3],
+                ((get_transform_array(r).values - truth) @ points)[:3],
                 axis=0,
             )
             / ell
@@ -342,8 +337,8 @@ def test_moments_refines_rotation_fixed_budget_with_cpu_cuda_agreement(device):
         assert "forward" in results[0] and "forward" in results[1]
         error = (
             (
-                results[0]["forward"].to_dataset()["transform"].values
-                - results[1]["forward"].to_dataset()["transform"].values
+                get_transform_array(results[0]).values
+                - get_transform_array(results[1]).values
             )
             @ points
         )[:3]

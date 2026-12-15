@@ -359,7 +359,7 @@ def test_prepared_seed_queries_preserve_samples_and_gradients(
     fixed, moving, *_ = nonlinear_pair_factory(planar, shape=values.shape[2:])
     raw = moving.values[0] if planar else moving.values
     images = torch.tensor(np.repeat(raw[None], len(values), axis=0), device=device)
-    from voxreg.transforms import configure_transform
+    from voxreg.parameterization import configure_transform
 
     geometry = configure_transform(
         make_grid(fixed, moving, device=device), fixed, "affine"

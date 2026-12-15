@@ -5,6 +5,7 @@ import pytest
 import torch
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 
 from voxreg import Stage, position_to_world, register, resample
 
@@ -72,8 +73,8 @@ def test_winsorization_matches_numpy_before_transforms_and_pyramids(
     # CUDA histogram atomics accumulate floating-point weights in arbitrary order.
     atomic_histogram = metric == "mi" and device == "cuda"
     assert_allclose(
-        result["forward"].to_dataset()["transform"],
-        expected["forward"].to_dataset()["transform"],
+        get_transform_array(result),
+        get_transform_array(expected),
         rtol=0,
         atol=1e-5 if atomic_histogram else 1e-11,
     )
@@ -83,9 +84,7 @@ def test_winsorization_matches_numpy_before_transforms_and_pyramids(
         rtol=0,
         atol=1e-5 if atomic_histogram else 1e-6,
     )
-    native, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"], device=device
-    )
+    native, valid = resample(moving, fixed, get_transform_array(result), device=device)
     assert_allclose(
         result["images"].to_dataset()["registered"], native, rtol=0, atol=1e-11
     )
@@ -187,19 +186,19 @@ def test_implicit_reference_and_per_frame_bounds_are_batch_independent(
     expected = register(data.copy(data=clipped), **options)
     assert "forward" in together and "forward" in serial and "forward" in expected
     assert_allclose(
-        together["forward"].to_dataset()["transform"],
-        expected["forward"].to_dataset()["transform"],
+        get_transform_array(together),
+        get_transform_array(expected),
         rtol=0,
         atol=1e-11,
     )
     assert_allclose(
-        together["forward"].to_dataset()["transform"],
-        serial["forward"].to_dataset()["transform"],
+        get_transform_array(together),
+        get_transform_array(serial),
         rtol=0,
         atol=1e-7,
     )
     assert_array_equal(together["images"].to_dataset()["registered"][0], data[0])
-    assert_array_equal(together["forward"].to_dataset()["transform"][0], np.eye(4))
+    assert_array_equal(get_transform_array(together)[0], np.eye(4))
     assert_array_equal(together["images"].to_dataset()["registered"].time, data.time)
     assert together["images"].to_dataset()["registered"].dtype == dtype
     assert percentiles == [10, 90]
@@ -244,12 +243,10 @@ def test_clipping_preserves_native_moment_initialization(
     centers = (positions @ weights.T / weights.sum(axis=1)).T
     expected = np.broadcast_to(np.eye(4), (len(data), 4, 4)).copy()
     expected[:, :3, 3] = (centers - centers[0]) @ position_to_world(data)[:3, :3].T
-    assert_allclose(
-        native["forward"].to_dataset()["transform"], expected, rtol=0, atol=1e-12
-    )
+    assert_allclose(get_transform_array(native), expected, rtol=0, atol=1e-12)
     assert_array_equal(
-        clipped["forward"].to_dataset()["transform"],
-        native["forward"].to_dataset()["transform"],
+        get_transform_array(clipped),
+        get_transform_array(native),
     )
     assert_array_equal(
         clipped["images"].to_dataset()["registered"],
@@ -284,7 +281,7 @@ def test_clipped_constant_moving_frame_retains_failure_isolation(recording_facto
     assert "forward" in result
     assert result["diagnostics"].to_dataset().status[1] == "invalid_metric"
     assert result["diagnostics"].to_dataset().n_iterations[1] == 0
-    assert_array_equal(result["forward"].to_dataset()["transform"][1], np.eye(4))
+    assert_array_equal(get_transform_array(result)[1], np.eye(4))
     assert result["diagnostics"].to_dataset().n_iterations[2] == 2
 
 
@@ -316,8 +313,8 @@ def test_endpoint_percentiles_preserve_float64_fit(recording_factory):
     )
     assert "forward" in actual and "forward" in expected
     assert_array_equal(
-        actual["forward"].to_dataset()["transform"],
-        expected["forward"].to_dataset()["transform"],
+        get_transform_array(actual),
+        get_transform_array(expected),
     )
     assert_array_equal(
         actual["diagnostics"].to_dataset().objective,

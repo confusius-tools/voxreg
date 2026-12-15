@@ -6,6 +6,7 @@ import torch
 import xarray as xr
 from numpy.testing import assert_allclose, assert_array_equal
 from registration_options import RegistrationOptions
+from result_transforms import get_transform_array
 from scipy.ndimage import convolve
 from voxeldata import create_voxeldata
 
@@ -63,8 +64,8 @@ def test_explicit_single_level_preserves_defaults(linear_pair_factory, planar, m
     for name in (
         "images/registered",
         "images/valid",
-        "forward/transform",
-        "inverse/transform",
+        "forward",
+        "inverse",
     ):
         xr.testing.assert_identical(baseline[name], explicit[name])
     xr.testing.assert_equal(
@@ -181,9 +182,7 @@ def test_pyramid_native_output_and_level_diagnostics(
         == result["diagnostics"].to_dataset().level_status[-1]
     )
     assert "forward" in result
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"], device=device
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result), device=device)
     assert_allclose(
         sampled, result["images"].to_dataset()["registered"], rtol=0, atol=3e-6
     )
@@ -206,9 +205,7 @@ def test_coarse_final_level_still_outputs_native_grid(linear_pair_factory, model
     )
     assert result["images"].to_dataset()["registered"].shape == fixed.shape
     assert "forward" in result
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"]
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         sampled, result["images"].to_dataset()["registered"], rtol=0, atol=2e-6
     )
@@ -293,9 +290,7 @@ def test_linear_pyramid_recovers_independent_truth(
     points = position_to_world(fixed) @ np.vstack(
         (np.indices(fixed.shape).reshape(3, -1), np.ones(fixed.size))
     )
-    difference = (
-        (result["forward"].to_dataset()["transform"].values - truth) @ points
-    )[:3]
+    difference = ((get_transform_array(result).values - truth) @ points)[:3]
     spacing = np.linalg.norm(
         position_to_world(fixed)[:3, :3][:, np.array(fixed.shape) > 1], axis=0
     ).min()
@@ -323,11 +318,7 @@ def test_syn_pyramid_recovers_nonlinear_truth(nonlinear_pair_factory, device, pl
         position_to_world(fixed)[:3, :3][:, np.array(fixed.shape) > 1], axis=0
     ).min()
     residual = (
-        result["forward"]
-        .to_dataset()["transform"]
-        .transpose(..., "world_component")
-        .values
-        - truth
+        get_transform_array(result).transpose(..., "world_component").values - truth
     )
     assert np.sqrt(np.mean(np.sum(residual**2, axis=-1))) / spacing < 0.30
     assert result["diagnostics"].to_dataset().min_jacobian > 0
@@ -358,9 +349,7 @@ def test_mixed_pyramid_preserves_native_domain(
     )
     assert result["images"].to_dataset()["registered"].shape == fixed.shape
     assert "forward" in result
-    sampled, valid = resample(
-        moving, fixed, result["forward"].to_dataset()["transform"]
-    )
+    sampled, valid = resample(moving, fixed, get_transform_array(result))
     assert_allclose(
         sampled, result["images"].to_dataset()["registered"], rtol=0, atol=2e-6
     )
@@ -402,16 +391,14 @@ def test_pyramid_moments_uses_original_images_and_preserves_failed_seed(
     assert result["images"].to_dataset()["registered"].dtype == np.uint16
     if model == "syn":
         assert_allclose(
-            result["forward"]
-            .to_dataset()["transform"]
-            .transpose(..., "world_component"),
+            get_transform_array(result).transpose(..., "world_component"),
             np.broadcast_to(expected, (*fixed.shape, 3)),
             rtol=0,
             atol=1e-12,
         )
     else:
         assert_allclose(
-            result["forward"].to_dataset()["transform"].values[:3, 3],
+            get_transform_array(result).values[:3, 3],
             expected,
             rtol=0,
             atol=1e-12,

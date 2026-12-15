@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import torch
 from numpy.testing import assert_allclose, assert_array_equal
+from result_transforms import get_transform_array
 from voxeldata import create_voxeldata, validate_voxeldata
 
 from voxreg import position_to_world, register
@@ -34,9 +35,9 @@ def test_known_rigid_recovery(recording_factory, oblique, strided, scaling):
     j, i = np.mgrid[6:58:3, 6:74:3]
     positions = np.stack((np.zeros_like(j), j, i, np.ones_like(j))).reshape(4, -1)
     world = affine @ positions
-    error = np.einsum(
-        "bij,jp->bip", result["forward"].to_dataset()["transform"].values - truth, world
-    )[:, :3]
+    error = np.einsum("bij,jp->bip", get_transform_array(result).values - truth, world)[
+        :, :3
+    ]
     rms = np.sqrt(np.mean(np.sum(error**2, axis=1), axis=1))
     ell = np.linalg.norm(affine[:3, [2, 1]], axis=0).min()
     assert np.max(rms) < 0.25 * ell, (rms / ell, result["diagnostics"].to_dataset())
@@ -78,8 +79,8 @@ def test_batch_composition_and_failed_frame_independence(recording_factory):
     )
     assert_mapping_close(
         data,
-        combined["forward"].to_dataset()["transform"],
-        serial["forward"].to_dataset()["transform"],
+        get_transform_array(combined),
+        get_transform_array(serial),
         1e-5,
     )
     assert_allclose(
@@ -94,7 +95,7 @@ def test_batch_composition_and_failed_frame_independence(recording_factory):
     assert with_bad["diagnostics"].to_dataset().status[1] == "invalid_metric"
     assert with_bad["diagnostics"].to_dataset().n_iterations[1] == 0
     assert np.isnan(with_bad["diagnostics"].to_dataset().objective[1])
-    assert_array_equal(with_bad["forward"].to_dataset()["transform"][1], np.eye(4))
+    assert_array_equal(get_transform_array(with_bad)[1], np.eye(4))
     assert_allclose(
         with_bad["diagnostics"].to_dataset().angle[2],
         combined["diagnostics"].to_dataset().angle[2],
@@ -126,8 +127,8 @@ def test_batch_composition_and_failed_frame_independence(recording_factory):
         convergence_minimum_value=1e-6,
     )
     assert_array_equal(
-        long["forward"].to_dataset()["transform"],
-        longer["forward"].to_dataset()["transform"],
+        get_transform_array(long),
+        get_transform_array(longer),
     )
     assert_array_equal(
         long["diagnostics"].to_dataset().n_iterations,
@@ -141,9 +142,7 @@ def test_explicit_fixed_and_low_overlap(recording_factory):
     explicit = register(data, return_transforms=True, fixed=fixed)
     assert "forward" in explicit
     assert explicit["diagnostics"].to_dataset().status[0] != "reference"
-    assert_allclose(
-        explicit["forward"].to_dataset()["transform"][0], np.eye(4), atol=1e-3
-    )
+    assert_allclose(get_transform_array(explicit)[0], np.eye(4), atol=1e-3)
     failed = register(
         data,
         return_transforms=True,
@@ -156,7 +155,7 @@ def test_explicit_fixed_and_low_overlap(recording_factory):
     )
     assert np.all(failed["diagnostics"].to_dataset().valid_fraction.values >= 0.9)
     assert_allclose(
-        failed["forward"].to_dataset()["transform"],
+        get_transform_array(failed),
         np.broadcast_to(np.eye(4), (3, 4, 4)),
         atol=1e-12,
     )
@@ -234,7 +233,7 @@ def test_nonzero_constant_frame_is_not_optimized(recording_factory):
     assert result["diagnostics"].to_dataset().status[1] == "invalid_metric"
     assert result["diagnostics"].to_dataset().n_iterations[1] == 0
     assert np.isnan(result["diagnostics"].to_dataset().objective[1])
-    assert_array_equal(result["forward"].to_dataset()["transform"][1], np.eye(4))
+    assert_array_equal(get_transform_array(result)[1], np.eye(4))
 
 
 def test_empty_and_invalid_time_labels(recording_factory):
@@ -259,8 +258,8 @@ def test_cuda_matches_cpu(recording_factory, batch_size):
     )
     assert_mapping_close(
         data,
-        cuda["forward"].to_dataset()["transform"],
-        cpu["forward"].to_dataset()["transform"],
+        get_transform_array(cuda),
+        get_transform_array(cpu),
         0.01,
     )
     # Same-coordinate interpolation is tested separately; accepted transforms differ.

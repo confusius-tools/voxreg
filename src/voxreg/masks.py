@@ -12,13 +12,13 @@ from voxreg.geometry import (
     position_to_world,
     validate_registration_geometry,
 )
+from voxreg.parameterization import build_intrinsic_linear
 from voxreg.sampling import (
     Plane,
     SpatialGrid,
     build_physical_transform,
     build_plane_rotations,
 )
-from voxreg.transforms import build_intrinsic_linear
 
 
 def validate_masks(
