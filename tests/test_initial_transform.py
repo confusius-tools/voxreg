@@ -604,6 +604,10 @@ def test_opposite_slice_seeds_match_individual_fits(model, batch_size, device):
         "smoothing_sigmas": (0.3, 0),
         "return_transforms": True,
         "progress": False,
+        # Batch-dependent float32 roundoff grows with the step on this noise
+        # texture, reaching 1e-4 at the unit linear defaults on some platforms;
+        # misrouted seeds would differ by whole voxels at any rate.
+        "learning_rate": 0.1,
     }
     individual = [
         register(

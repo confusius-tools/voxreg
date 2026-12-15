@@ -462,7 +462,8 @@ def get_learning_rate(settings: RegistrationSettings, transform: str) -> float:
     """
     if settings.learning_rate is None:
         return DEFAULT_LEARNING_RATES[transform]
-    return float(settings.learning_rate)
+    # Unconverted, so that validation rejects booleans, strings and arrays.
+    return settings.learning_rate
 
 
 def choose_batch_size(
