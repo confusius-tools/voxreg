@@ -22,7 +22,7 @@
         <link rel="prev" href="../registration/">
       
       
-        <link rel="next" href="../geometry/">
+        <link rel="next" href="../transforms/">
       
       
         
@@ -255,6 +255,8 @@
       
         
       
+        
+      
     
     
     
@@ -387,6 +389,8 @@
       
         
           
+        
+      
         
       
         
@@ -634,10 +638,89 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;sample_displacement
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="sample_displacement">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(reference)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;reference
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
       
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../transforms/" class="md-nav__link">
+        
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-waypoints" viewBox="0 0 24 24"><path d="m10.586 5.414-5.172 5.172M18.586 13.414l-5.172 5.172M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+  Transforms
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -886,6 +969,56 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;sample_displacement
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="sample_displacement">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(transform)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;transform
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(reference)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;reference
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#voxreg.sample_displacement(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -942,6 +1075,8 @@
       
         
       
+        
+      
     
     
     
@@ -984,7 +1119,7 @@
 
 
 <a href="#voxreg.resample" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">resample</span><span class="p">(</span><span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(moving)&lt;/code&gt;)" href="./#voxreg.resample(moving)">moving</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;reference&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(reference)&lt;/code&gt;)" href="./#voxreg.resample(reference)">reference</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;transforms&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(transforms)&lt;/code&gt;)" href="./#voxreg.resample(transforms)">transforms</a></span><span class="p">:</span> <span class="n"><span title="voxreg.transforms.Transform">Transform</span></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.ArrayLike&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.ArrayLike">ArrayLike</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;interpolation&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(interpolation)&lt;/code&gt;)" href="./#voxreg.resample(interpolation)">interpolation</a></span><span class="p">:</span> <span class="n"><span title="voxreg.interpolation.Interpolation">Interpolation</span></span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;device&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(device)&lt;/code&gt;)" href="./#voxreg.resample(device)">device</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'auto'</span><span class="p">,</span> <span class="s1">'cpu'</span><span class="p">,</span> <span class="s1">'cuda'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'auto'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;batch_size&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(batch_size)&lt;/code&gt;)" href="./#voxreg.resample(batch_size)">batch_size</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">resample</span><span class="p">(</span><span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;moving&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(moving)&lt;/code&gt;)" href="./#voxreg.resample(moving)">moving</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;reference&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(reference)&lt;/code&gt;)" href="./#voxreg.resample(reference)">reference</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;transforms&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(transforms)&lt;/code&gt;)" href="./#voxreg.resample(transforms)">transforms</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Transform&lt;/span&gt; (&lt;code&gt;voxreg.transforms.Transform&lt;/code&gt;)" href="../transforms/#voxreg.Transform">Transform</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;numpy.typing.ArrayLike&lt;/code&gt;" href="https://numpy.org/doc/stable/reference/typing.html#numpy.typing.ArrayLike">ArrayLike</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;interpolation&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(interpolation)&lt;/code&gt;)" href="./#voxreg.resample(interpolation)">interpolation</a></span><span class="p">:</span> <span class="n"><span title="voxreg.interpolation.Interpolation">Interpolation</span></span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;device&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(device)&lt;/code&gt;)" href="./#voxreg.resample(device)">device</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'auto'</span><span class="p">,</span> <span class="s1">'cpu'</span><span class="p">,</span> <span class="s1">'cuda'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'auto'</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;batch_size&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.resample(batch_size)&lt;/code&gt;)" href="./#voxreg.resample(batch_size)">batch_size</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#int">int</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">]</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
@@ -1016,7 +1151,7 @@ Outputs retain this reference grid's native coordinates and length unit.</p>
         </li>
         <li class="doc-section-item field-body">
 <h3 id="voxreg.resample(transforms)" class="doc doc-heading doc-heading-parameter">              <b><code>transforms</code></b>
-<a href="#voxreg.resample(transforms)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><span title="voxreg.transforms.Transform">Transform</span> or array - like or DataArray</code>)
+<a href="#voxreg.resample(transforms)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Transform&lt;/span&gt; (&lt;code&gt;voxreg.transforms.Transform&lt;/code&gt;)" href="../transforms/#voxreg.Transform">Transform</a> or array - like or DataArray</code>)
           –
           <div class="doc-md-description">
             <p>Reference-world-to-moving-world pull, such as <code>result.vr.forward</code>.
@@ -1119,6 +1254,95 @@ up to 1e-5 voxels beyond the outermost sample centers.</p>
             <p>If geometry, labels, units, transforms or sampling options are invalid.
 Also raised when cubic overshoot cannot be represented finitely in the
 moving image's floating-point dtype.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="voxreg.sample_displacement" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">sample_displacement</span>
+
+
+<a href="#voxreg.sample_displacement" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">sample_displacement</span><span class="p">(</span><span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;transform&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.sample_displacement(transform)&lt;/code&gt;)" href="./#voxreg.sample_displacement(transform)">transform</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Transform&lt;/span&gt; (&lt;code&gt;voxreg.transforms.Transform&lt;/code&gt;)" href="../transforms/#voxreg.Transform">Transform</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;reference&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.sample_displacement(reference)&lt;/code&gt;)" href="./#voxreg.sample_displacement(reference)">reference</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;b&gt;&lt;code&gt;device&lt;/code&gt;&lt;/b&gt; (&lt;code&gt;voxreg.sample_displacement(device)&lt;/code&gt;)" href="./#voxreg.sample_displacement(device)">device</a></span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;typing.Literal&lt;/code&gt;" href="https://docs.python.org/3/library/typing.html#typing.Literal">Literal</a></span><span class="p">[</span><span class="s1">'auto'</span><span class="p">,</span> <span class="s1">'cpu'</span><span class="p">,</span> <span class="s1">'cuda'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'auto'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" title="&lt;code&gt;xarray.DataArray&lt;/code&gt;" href="https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html#xarray.DataArray">DataArray</a></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Evaluate a transform as a displacement field on a reference grid.</p>
+<p>Each reference voxel center <code>p</code> maps to <code>transform(p) - p</code>. Use this to
+export a composite as one dense field or to compare transforms voxel by
+voxel.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.sample_displacement(transform)" class="doc doc-heading doc-heading-parameter">              <b><code>transform</code></b>
+<a href="#voxreg.sample_displacement(transform)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code><a class="autorefs autorefs-internal" title="&lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Transform&lt;/span&gt; (&lt;code&gt;voxreg.transforms.Transform&lt;/code&gt;)" href="../transforms/#voxreg.Transform">Transform</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>World pull from the reference grid's space to the source space, such as
+<code>result.vr.forward</code> with the fixed image as reference.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.sample_displacement(reference)" class="doc doc-heading doc-heading-parameter">              <b><code>reference</code></b>
+<a href="#voxreg.sample_displacement(reference)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>DataArray</code>)
+          –
+          <div class="doc-md-description">
+            <p>Spatial VoxelData defining the output lattice; its intensities are unused.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<h3 id="voxreg.sample_displacement(device)" class="doc doc-heading doc-heading-parameter">              <b><code>device</code></b>
+<a href="#voxreg.sample_displacement(device)" class="headerlink" title="Permanent link">&para;</a></h3>              (<code>(auto, cpu, cuda)</code>, default:
+                  <code>&#34;auto&#34;</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Torch device used for evaluation. Auto selects CUDA when available.
+Lazy transforms resolve it when each task runs.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code>DataArray</code>
+          –
+          <div class="doc-md-description">
+            <p>Float64 millimetre displacement VoxelData on the reference lattice with
+dimensions <code>[time,] world_component, k, j, i</code>. Dask-backed when any
+transform array is, with one task per time chunk.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            –
+          <div class="doc-md-description">
+            <p>If <code>transform</code> is not a transform.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+              <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError">ValueError</a></code>
+            –
+          <div class="doc-md-description">
+            <p>If the reference grid or the transform's time labels are invalid.</p>
           </div>
         </li>
     </ul>
