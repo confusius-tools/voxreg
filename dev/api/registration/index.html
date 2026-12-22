@@ -527,6 +527,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#result-tree" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Result Tree
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stages-and-pyramids" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stages and Pyramids
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#voxreg.register" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1140,6 +1162,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#result-tree" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Result Tree
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stages-and-pyramids" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stages and Pyramids
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#voxreg.register" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1615,6 +1659,40 @@
 
 
 <h1 id="registration">Registration<a class="headerlink" href="#registration" title="Permanent link">&para;</a></h1>
+<h2 id="result-tree">Result Tree<a class="headerlink" href="#result-tree" title="Permanent link">&para;</a></h2>
+<p><code>register</code> returns an <code>xarray.DataTree</code>:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>/
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>├── images       registered, valid (VoxelData on the fixed grid)
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>├── diagnostics  per-frame fit and execution diagnostics
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>├── forward      fixed→moving transform (with return_transforms=True)
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>├── inverse      moving→fixed transform (with return_transforms=True)
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>└── stages       0, 1, ... per-stage diagnostics (pipelines only)
+</span></code></pre></div>
+<p><code>valid</code> marks output samples supported by the moving image; outside samples hold
+the frame's minimum. Outputs keep the moving dtype and time labels. Read a node's
+Dataset with <code>result["diagnostics"].to_dataset()</code>.</p>
+<h2 id="stages-and-pyramids">Stages and Pyramids<a class="headerlink" href="#stages-and-pyramids" title="Permanent link">&para;</a></h2>
+<p>Pass a sequence to run a pipeline. Shared arguments apply to every stage, and
+<code>Stage</code> overrides options for one stage:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">register</span><span class="p">(</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">moving</span><span class="p">,</span> <span class="n">fixed</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    <span class="n">transform</span><span class="o">=</span><span class="p">(</span><span class="s2">"rigid"</span><span class="p">,</span> <span class="s2">"affine"</span><span class="p">,</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">Stage</span><span class="p">(</span><span class="s2">"syn"</span><span class="p">,</span> <span class="n">max_iterations</span><span class="o">=</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="mi">25</span><span class="p">))),</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="n">shrink_factors</span><span class="o">=</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="n">smoothing_sigmas</span><span class="o">=</span><span class="p">(</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">),</span>  <span class="c1"># Gaussian standard deviations in mm</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">max_iterations</span><span class="o">=</span><span class="p">(</span><span class="mi">100</span><span class="p">,</span> <span class="mi">50</span><span class="p">),</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">)</span>
+</span></code></pre></div>
+<p>Stages follow translation → rigid → affine → SyN or B-spline, skipping models as
+needed; the nonlinear model must be last. Each stage starts from the previous
+complete transform and fits the original images. A frame that fails keeps its
+best valid transform and skips later stages. <code>result["stages/0"]</code>, ... hold each
+stage's diagnostics; <code>result["diagnostics"]</code> summarizes the final stage.</p>
+<p>Every model accepts a coarse→fine pyramid: <code>shrink_factors</code> are nonincreasing
+integers and <code>smoothing_sigmas</code> Gaussian standard deviations in mm, one per level.
+<code>max_iterations</code> can be one value or one per level. Choose sigmas for your voxel
+spacing; there is no preset. Output is always resampled on the original fixed
+grid. Per-level counts, statuses and objectives are in the diagnostics; objectives
+from different levels or stages are not comparable.</p>
 
 
 <div class="doc doc-object doc-function">

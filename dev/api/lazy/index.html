@@ -965,6 +965,33 @@
 
 
 <h1 id="lazy-execution">Lazy Execution<a class="headerlink" href="#lazy-execution" title="Permanent link">&para;</a></h1>
+<p>Dask-backed recordings, masks or seeds make <code>register</code> lazy. Spatial image pairs
+stay eager. <code>resample</code> also accepts lazy images and transforms.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">recording</span><span class="o">.</span><span class="n">chunk</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="mi">16</span><span class="p">),</span> <span class="n">fixed</span><span class="p">,</span> <span class="n">return_transforms</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">write</span> <span class="o">=</span> <span class="n">vd</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="s2">"registration.zarr"</span><span class="p">,</span> <span class="n">compute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">write</span><span class="o">.</span><span class="n">compute</span><span class="p">(</span><span class="n">scheduler</span><span class="o">=</span><span class="n">voxreg</span><span class="o">.</span><span class="n">bounded_threads</span><span class="p">,</span> <span class="n">num_workers</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+</span></code></pre></div>
+<ul>
+<li><strong>Tasks.</strong> Each task loads one complete temporal source chunk, runs the whole
+  pipeline and picks its own fitting batch inside the worker. The chunk and its
+  outputs must fit worker RAM; only the fitting batch must fit VRAM. Very small
+  chunks make graphs slow to build: group storage chunks, for example
+  <code>vd.load_array(path, chunks={"time": 300})</code>.</li>
+<li><strong>Compute outputs together.</strong> Images, maps and diagnostics share one fit. Save
+  the whole tree in one write; separate <code>.compute()</code> calls or writes repeat the
+  registration.</li>
+<li><strong>Scheduling.</strong> Synchronous, threaded, multiprocessing and distributed
+  schedulers work. Fitting runs one task per host CPU or GPU at a time, coordinated
+  by file leases under <code>~/.cache/voxreg/execution</code> (<code>VOXREG_EXECUTION_LOCK_DIR</code>
+  overrides it) or distributed semaphores. <code>voxreg.bounded_threads</code> limits how
+  far reads run ahead of fitting on one machine.</li>
+<li><strong>Checks and callbacks.</strong> Geometry, options and time labels are checked when
+  the graph is built; data checks run in tasks and can fail at compute time.
+  Callbacks run in workers with global frame indices. <code>execution_device</code>,
+  <code>execution_task_size</code>, <code>execution_batch_size</code> and <code>execution_batch_start</code>
+  diagnostics record what ran.</li>
+</ul>
+<p>Complex IQ data and distributed fitting of one volume are unsupported.</p>
 
 
 <div class="doc doc-object doc-function">

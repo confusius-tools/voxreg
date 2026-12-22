@@ -585,6 +585,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#registration-transforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Registration Transforms
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#voxreg.Transform" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -960,6 +971,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#registration-transforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Registration Transforms
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#voxreg.Transform" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1255,6 +1277,45 @@
 
 
 <h1 id="transforms">Transforms<a class="headerlink" href="#transforms" title="Permanent link">&para;</a></h1>
+<h2 id="registration-transforms">Registration Transforms<a class="headerlink" href="#registration-transforms" title="Permanent link">&para;</a></h2>
+<p>With <code>return_transforms=True</code>, <code>result.vr.forward</code> maps fixed world points to
+moving world points (<strong>z/y/x, mm</strong>), and <code>result.vr.inverse</code> the reverse:</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th><code>forward</code></th>
+<th><code>inverse</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linear</td>
+<td><code>Affine(A)</code>: <code>moving = A @ fixed</code></td>
+<td><code>Affine(A⁻¹)</code></td>
+</tr>
+<tr>
+<td>SyN</td>
+<td><code>Composite((Affine(A), DisplacementField(u)))</code>: <code>p ↦ A(p + u(p))</code></td>
+<td><code>Composite((DisplacementField(v), Affine(A⁻¹)))</code></td>
+</tr>
+<tr>
+<td>B-spline</td>
+<td><code>Composite((Affine(A), BSpline(c)))</code></td>
+<td>Same form as SyN</td>
+</tr>
+</tbody>
+</table>
+<p>Composites list members in ITK order, last applied first. Residual fields and
+B-spline lattices live on the fixed grid. Fields have dimensions
+<code>([time,] world_component, k, j, i)</code>. <code>vd.save</code> and <code>vd.load_tree</code> round-trip
+the transforms, and <code>voxreg.sample_displacement(transform, grid)</code> evaluates any
+of them as one dense field.</p>
+<p>Apply transforms without fitting with <code>voxreg.resample</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">moving</span><span class="p">,</span> <span class="n">fixed</span><span class="p">,</span> <span class="n">return_transforms</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">resampled</span><span class="p">,</span> <span class="n">valid</span> <span class="o">=</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">moving</span><span class="p">,</span> <span class="n">fixed</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">vr</span><span class="o">.</span><span class="n">forward</span><span class="p">)</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">reverse</span><span class="p">,</span> <span class="n">reverse_valid</span> <span class="o">=</span> <span class="n">voxreg</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">fixed</span><span class="p">,</span> <span class="n">moving</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">vr</span><span class="o">.</span><span class="n">inverse</span><span class="p">)</span>
+</span></code></pre></div>
 
 
 <div class="doc doc-object doc-class">
