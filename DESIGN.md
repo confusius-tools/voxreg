@@ -1,9 +1,9 @@
 # Registration design
 
 `voxreg.register` fits physical fixed→moving pulls with PyTorch; VoxelData
-provides geometry and I/O. The [README](README.md) describes usage and the
-[docstring](src/voxreg/registration.py) every option. This file records the
-conventions and the decisions behind them.
+provides geometry and I/O. The [`register` docstring](src/voxreg/registration.py)
+describes every option. This file records the conventions, the decisions behind them,
+and the known limits.
 
 ## Geometry
 
@@ -270,6 +270,100 @@ or GPU.
 objectives and on-demand trial images; they can add CUDA synchronization and do
 not change the returned best state.
 
+## Validation
+
+- Registration: worst fitted-frame physical pull RMS **≤ 0.30 minimum-spacing
+  voxels** against analytic truth over the full grid.
+- Resampling: worst-frame relative RMSE **< 1e-5** against float64 SciPy.
+
+Analytic truth defines acceptance, not agreement between backends. A better NCC
+does not establish correct correspondence.
+
+Batch comparisons of float32 fits allow a maximum pull difference of 0.01
+minimum-spacing voxels: float32 NCC rounding can select different nearly tied
+best iterations, and CUDA kernels round differently per batch size. This is a
+reproducibility tolerance, not accuracy. Reference frames stay exact; registered
+intensities differ by a relative RMS below 1e-5.
+
+CUDA test cases are collected on every host and skip without a device. The CUDA
+Actions job runs when the repository variable `CUDA_RUNNER` names a Linux x64 runner
+with an NVIDIA driver.
+
+### Known limits
+
+- Positive sampled Jacobians do not prove global invertibility; sampled inverses
+  have nonzero residuals, reported in diagnostics.
+- On synthetic SyN, 0.25-voxel RMS can coexist with 1-voxel maximum errors in
+  weakly textured regions. RMS gates and visual alignment do not bound local error.
+- Float32 fitting loses precision that double export cannot recover.
+- Mattes MI uses full native ranges; outliers, sparse ROIs and fine bins can
+  mislead it. Its convergence and performance are not qualified on real data.
+- The default convergence threshold was calibrated on rigid slices only.
+- Pyramids have no qualified preset. Coarse striding can drop trailing samples,
+  coarse field boundaries are fixed, and small ROIs can vanish at coarse levels.
+- Masks gate metric samples only; ROI boundary values include neighbouring
+  intensities. Soft and stage-specific masks are not implemented.
+- Eager batching does not bound full outputs or dense exports. Lazy tasks need
+  complete volumes in worker RAM; larger-than-RAM, multi-GPU and multi-host
+  execution are unqualified.
+- Synthetic results do not establish anatomical accuracy.
+
+## Performance characteristics
+
+- **Small pairs on CUDA.** A single 112 × 128 rigid pair took about 200 ms on
+  CUDA against 74 ms on eight CPU threads: about 209 tiny kernels per update kept
+  the GPU 11% busy. A CUDA-graph replay of the optimizer was 4.7× faster but is
+  not implemented. Pass `device="cpu"` for isolated small pairs; batching
+  amortizes the overhead.
+- **CPU threads saturate.** 24 threads were slower than 8 on a 32-volume rigid
+  control, dominated by large-tensor reductions.
+- **`torch.compile` was rejected** for NCC and SyN: 10–37 s cold compilation,
+  fragile parallel CUDA compilation and no qualified whole-call gain.
+- **SyN profile.** A planar CUDA call (100 updates) spent about 833 ms in updates
+  (281 ms smoothing, 176 ms Jacobians), 364 ms in objectives and 274 ms in
+  inversions: launch and field-operation overhead, not NCC. Kernel caching,
+  paired solves, convolution-based local NCC and buffer reuse each gave under 1%
+  or changed trajectories. Removing Jacobian guards or double finalization is not
+  an acceptable way to close the FireANTs gap.
+- **Mattes MI** was 1.75–4.2× faster than the former Gaussian MI on CPU but
+  7–81% slower on CUDA.
+- **Dense exports.** Chunked evaluation exports a 576 × 305 × 444 inverse
+  (1.74 GiB) in 1.03 s with a 245 MiB device peak, where it previously ran out of
+  memory. Time was flat for 32–256 MiB chunks; on a 32-thread CPU chunking costs
+  about 20%.
+- **Finished frames.** One active linear frame batched with seven failed ones
+  runs as fast as alone (0.72 s against 4.40 s before batch compaction).
+  Releasing the final autograd graph before SyN finalization cut a 64³ × 4 CUDA
+  pyramid peak from 702 to 501 MiB.
+
+## Open work
+
+- **Rerun the benchmark matrix.** Results date from `9107b0e`; float32 roundoff,
+  Mattes MI, SyN export and finished-frame changes have landed since. A Coruscant
+  run of the SyN cases and the lazy rigid, SyN and resampling sweeps is in progress.
+  Update the items below from it. [Latest results](benchmarks/README.md#coruscant-fixed-200-run)
+- **CPU 3D+t SyN memory.** The 100-frame CPU recording peaks at 22 GiB, about
+  twice FireANTs. Measure how much comes from resident float64 exports versus
+  fitting batches before changing either.
+- **Planar CUDA SyN speed.** voxreg remains about 16% slower than FireANTs on the
+  100-frame planar recording. Profiling points at launch and field-operation
+  overhead rather than the metric. [Known characteristics](#performance-characteristics)
+- **Anatomical accuracy.** Build image-pair, recording and atlas cases on their
+  native grids, set quality limits for each workflow, then measure how intensity
+  preprocessing, mutual information and coarse-to-fine fitting affect accuracy and
+  runtime. [Real-data evidence and limits](benchmarks/README.md#real-data-comparisons)
+- **ConfUSIus switch.** Replace ConfUSIus's SimpleITK calls with
+  `transform="bspline"`, once the benchmark rerun has measured B-spline against
+  SimpleITK. Until then, ConfUSIus's full-sample 3D B-spline takes about 35
+  minutes per volume; `metric_sampling_percentage=0.01` cuts that to about 3.
+  [Settings](benchmarks/README.md#registration-settings)
+- **Nonlinear initial transforms.** `initial_transform` accepts affines and
+  all-affine composites, folded into the sampling geometry, as in FireANTs. ITK
+  and ANTs also hold a nonlinear transform fixed in front of the fit. Supporting
+  that means evaluating it, with its chain-rule gradient, at the trial points of
+  every iteration in each sampler and lazy path. Worth it once chained nonlinear
+  refinement (for example SyN, then B-spline) has a real workflow.
+
 ## Code ownership
 
 `register` builds an immutable `RegistrationSettings`, dispatches pipelines to
@@ -302,11 +396,5 @@ public API.
 | [progress.py](src/voxreg/progress.py) | Rich frame progress bars for eager calls and local Dask graphs |
 | [storage.py](src/voxreg/storage.py) | `bounded_threads` scheduler limiting read-ahead during local writes |
 
-[Tests](tests/) own mathematical contracts and [BENCHMARK.md](BENCHMARK.md) owns
-measurement policy. Older design narratives and research reports are in the Git
-history: the pre-cleanup
-[design](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/DESIGN.md),
-[validation](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/VALIDATION.md)
-and [performance](https://github.com/confusius-tools/voxreg/blob/b396107a903fae62201594e38a54ee51fe11e7e5/PERFORMANCE.md)
-guides, and the [research reports](https://github.com/confusius-tools/voxreg/tree/a914700/research)
-last present at `a914700`.
+[Tests](tests/) own mathematical contracts and
+[benchmarks/README.md](benchmarks/README.md) owns measurement policy and results.

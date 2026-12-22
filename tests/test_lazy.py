@@ -503,7 +503,7 @@ def test_distributed_worker_execution_and_joint_zarr_storage(
             n_workers=2,
             threads_per_worker=1,
             processes=processes,
-            dashboard_address=None,
+            dashboard_address=":0",
         ) as cluster,
         Client(cluster) as client,
     ):
@@ -692,7 +692,7 @@ def test_distributed_device_execution_and_resampling(recording_factory, device, 
     )
     with (
         LocalCluster(
-            n_workers=2, threads_per_worker=1, processes=False, dashboard_address=None
+            n_workers=2, threads_per_worker=1, processes=False, dashboard_address=":0"
         ) as cluster,
         Client(cluster) as client,
     ):

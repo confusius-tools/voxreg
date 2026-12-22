@@ -10,7 +10,7 @@ B-spline registration, resampling, and motion correction. Dask recordings execut
 eager time batches. Registration fitting runs in PyTorch on
 CPU or CUDA; spatial data and geometry use VoxelData.
 
-This is a **research prototype**. Anatomical registration quality is not yet validated.
+voxreg is in **alpha**. Anatomical registration quality is not yet validated.
 Backward compatibility is not a concern — feel free to make breaking API changes when
 they improve the design.
 
@@ -63,10 +63,10 @@ Eager comparisons install/reuse an isolated Python 3.13 ANTsPy environment.
 `just benchmark-report OUTPUT RESULT...` renders any mix of eager and lazy
 `results.json` files. Lazy measurements require verified cold input file pages on
 Linux disk; `--size-gib 1 4` runs a fixed-policy memory-scaling sweep. GiB-scale
-files remain explicitly opt-in. Live benchmark code belongs in `benchmarks/` and
-examples in `examples/`. Record conclusions of one-off investigations in the root
-guides (DESIGN, PERFORMANCE, VALIDATION, BENCHMARK) rather than committing
-standalone reports or scripts.
+files remain explicitly opt-in. Live benchmark code belongs in `benchmarks/`. Record conclusions of one-off investigations in
+[DESIGN.md](DESIGN.md), and measurements in
+[benchmarks/README.md](benchmarks/README.md), rather than committing standalone
+reports or scripts.
 
 ## Code Architecture
 
@@ -85,8 +85,7 @@ modules.
   clearly named shared module.
 - Keep public API exports in `voxreg/__init__.py` intentional and minimal. Internal
   optimizer, tensor, and geometry details should not become public API accidentally.
-- Keep live benchmark code in `benchmarks/` and examples in `examples/`;
-  production registration code belongs in `src/voxreg/`.
+- Keep live benchmark code in `benchmarks/`; production registration code belongs in `src/voxreg/`.
 
 ## Coding Conventions
 
@@ -164,5 +163,5 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`.
 
 Use a concise scope when it clarifies the affected area, such as `syn`, `bspline`, `transforms`, `metrics`,
 `rigid`, `stages`, `masks`, `pyramid`, `fields`, `sampling`, `geometry`,
-`resampling`, `lazy`, `tests`, or `examples`. Omit the scope when the change spans
+`resampling`, `lazy`, or `tests`. Omit the scope when the change spans
 the package broadly.

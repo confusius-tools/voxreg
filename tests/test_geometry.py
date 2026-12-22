@@ -86,6 +86,7 @@ def test_singular_voxel_geometry_is_rejected():
         position_to_world(image)
 
 
+@pytest.mark.filterwarnings("ignore:overflow encountered:RuntimeWarning")
 @pytest.mark.parametrize("units", ["mm", "um"])
 def test_crop_origin_must_remain_finite(units):
     image = create_voxeldata(

@@ -6,7 +6,7 @@ hide:
 # Community
 
 voxreg is developed in the open. This page gathers ways to contribute, report
-issues, and connect with the people maintaining the project.
+issues, and get in touch.
 
 ## Core Developers
 
@@ -18,12 +18,6 @@ issues, and connect with the people maintaining the project.
 
     Postdoctoral researcher,
     [Cortexlab](https://www.ucl.ac.uk/brain-sciences/cortexlab).
-
--   [:fontawesome-brands-github: **Felipe Cybis Pereira**](https://github.com/FelipeCybis)
-
-    ---
-
-    Independent researcher.
 
 </div>
 

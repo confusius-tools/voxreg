@@ -311,6 +311,7 @@ def test_batched_slice_targets_seeds_failures_and_chunk_independence(
     assert_array_equal(seeds, np.linalg.inv(np.stack((truth, second, truth))))
 
 
+@pytest.mark.filterwarnings("ignore:No fixed-grid sample centers:UserWarning")
 @pytest.mark.parametrize("model", ["translation", "rigid", "affine"])
 def test_mixed_no_overlap_retains_public_seed(slice_volume_pair_factory, model):
     target, volume, _ = slice_volume_pair_factory(model)
@@ -479,6 +480,7 @@ def test_plane_initializer_scope_and_translation_rotation_validation(
         )
 
 
+@pytest.mark.filterwarnings("ignore:No fixed-grid sample centers:UserWarning")
 @pytest.mark.parametrize("mode", ["center_geometry", "center_moments"])
 def test_mixed_centering_seed_is_direction_consistent(
     slice_volume_pair_factory, mode, monkeypatch

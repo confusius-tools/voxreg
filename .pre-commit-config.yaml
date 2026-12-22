@@ -2,7 +2,6 @@ files: |
     (?x)^(
         src/.*/.*py
         | tests/.*py
-        | examples/.*py
         | benchmarks/.*py
     )$
 

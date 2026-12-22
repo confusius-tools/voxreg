@@ -1,6 +1,5 @@
 """ITK oracle compatibility and independent device-resident stopping state."""
 
-import importlib.util
 import json
 from pathlib import Path
 
@@ -211,34 +210,3 @@ def test_polling_checks_the_whole_batch_before_each_update(
     evaluations.clear()
     register(data, **options, convergence_window_size=41)
     assert polls == list(range(1, 41))
-
-
-def test_calibration_report_uses_identical_controls_and_common_support(
-    recording_factory, monkeypatch
-):
-    spec = importlib.util.spec_from_file_location(
-        "calibrate", Path(__file__).parent / "calibration_reference.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(
-        module,
-        "POLICIES",
-        {
-            "fixed100": (3, 4, 1e-6),
-            "fixed400": (3, 4, 1e-6),
-        },
-    )
-    data, _, _ = recording_factory(oblique=True, strided=True)
-    report = module.compare(data, device="cpu", batch_size=3)
-    assert 0.9 < report["common_fraction_median"] <= 1
-    for record in report["policies"].values():
-        assert len(record["ncc2"]) == 2
-        assert np.isfinite(record["ncc2"]).all()
-        assert record["vs_control"]["fixed100"]["max_rms_pixels"] == 0
-        assert record["vs_control"]["fixed100"]["worst_ncc2_drop"] == 0
-    with monkeypatch.context() as patches:
-        patches.setattr(module.np, "corrcoef", lambda *args: np.full((2, 2), np.nan))
-        with pytest.raises(ValueError, match="Nonfinite.*scores"):
-            module.compare(data, device="cpu", batch_size=3)

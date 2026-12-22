@@ -336,7 +336,7 @@ def _main(
     script = Path(script)
     operation = "resampling" if resampling else "registration"
     parser = argparse.ArgumentParser(
-        description=f"Serial {operation} benchmark; see BENCHMARK.md."
+        description=f"Serial {operation} benchmark; see benchmarks/README.md."
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument(
@@ -413,7 +413,7 @@ def _main(
     if any(c.get("backend") == "antspyx" for c in cases):
         if args.antspy_python is None:
             parser.error(
-                "ANTsPy cases require --antspy-python; see BENCHMARK.md for the isolated environment"
+                "ANTsPy cases require --antspy-python; see benchmarks/README.md for the isolated environment"
             )
         antspy_python = args.antspy_python.expanduser().absolute()
         try:
@@ -447,7 +447,7 @@ def _main(
     scripts = [script, *sorted(script.parent.glob("_benchmark_*.py"))]
     for source_script in scripts:
         shutil.copy2(source_script, source / "benchmarks" / source_script.name)
-    for name in ("pyproject.toml", "uv.lock", "BENCHMARK.md"):
+    for name in ("pyproject.toml", "uv.lock", "benchmarks/README.md"):
         shutil.copy2(ROOT / name, source / name)
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"],

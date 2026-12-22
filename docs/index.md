@@ -24,9 +24,9 @@ hide:
 
 </div>
 
-!!! warning "Research Prototype"
-    voxreg is a **research prototype** and anatomical registration quality is not yet
-    validated. APIs may change without notice. Join us on
+!!! info "Alpha Status"
+    voxreg is in **alpha** and under active development. APIs may still evolve, and
+    anatomical registration quality is not yet validated. Join us on
     [Discord](https://discord.gg/mZd87tgmy2) or open an [issue on
     GitHub](https://github.com/confusius-tools/voxreg/issues) for questions and feature
     requests.

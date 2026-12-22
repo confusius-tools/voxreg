@@ -5,8 +5,6 @@ build/
 dist/
 wheels/
 *.egg-info
-.pytest_cache/
-.ruff_cache/
 
 # Local validation data and generated images.
 artifacts/
@@ -22,3 +20,11 @@ artifacts/
 # Documentation
 site/
 .cache/
+
+# Coverage and caches
+htmlcov/
+.coverage
+coverage.*
+coverage.xml
+.pytest_cache/
+.ruff_cache/

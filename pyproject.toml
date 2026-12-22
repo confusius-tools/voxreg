@@ -10,7 +10,6 @@ requires-python = ">=3.12,<3.15"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -39,10 +38,6 @@ Issues = "https://github.com/confusius-tools/voxreg/issues"
 
 [project.optional-dependencies]
 benchmarks = ["matplotlib>=3.11.2"]
-examples = [
-    "matplotlib>=3.11.2",
-    "nibabel>=5.4.2",
-]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
@@ -56,6 +51,7 @@ dev = [
     "numpydoc>=1.11.0",
     "prek>=0.4.8",
     "pytest>=9.1.1",
+    "pytest-cov>=6.0.0",
     "simpleitk>=2.5.3",
     "ruff>=0.17.3",
     "ty>=0.0.95,<0.1.0",
@@ -86,9 +82,36 @@ checks = [
     "EX01",
 ]
 
+[tool.ruff]
+line-length = 88
+
 [tool.ty.src]
 include = ["src", "tests"]
 
-[tool.ty.environment]
-# Match .python-version: the installed NumPy 2.5 stubs require Python >=3.12.
-python-version = "3.14"
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+# Shared test helpers, such as `oracles`, are imported as top-level modules.
+pythonpath = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-ra",
+    # FireANTs pulls in unrelated pytest plugins, so load only pytest-cov.
+    "--disable-plugin-autoload",
+    "-ppytest_cov",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--showlocals",
+    "--cov=voxreg",
+    "--cov-report=term-missing",
+    "--cov-report=html",
+    "--cov-report=xml",
+]
+filterwarnings = [
+    "error",
+    # ITK and SimpleITK SWIG types; as an error, it crashes the ITK import.
+    "ignore:builtin type.*[Ss]wig.*:DeprecationWarning",
+]

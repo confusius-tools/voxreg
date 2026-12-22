@@ -441,7 +441,7 @@ DEFAULT_LEARNING_RATES = {
 
 Adam moves every parameter by about the rate per update until it nears the
 optimum. Affine moves twelve coefficients at once, and nonlinear updates move
-neighbouring points independently, so large steps fold them; see VALIDATION.md.
+neighbouring points independently, so large steps fold them; see DESIGN.md.
 """
 
 
