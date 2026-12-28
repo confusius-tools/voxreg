@@ -6,10 +6,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels the run of its previous push. Every other run
+# gets its own group, so a run on `main`, which a release waits for, is never cancelled.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -32,10 +37,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install package and test dependencies
+      - name: Install dependencies
         run: uv sync --locked --all-extras --no-editable
 
-      - name: Run tests against installed package
+      - name: Run pytest
         run: uv run --no-sync pytest
 
   cuda:
